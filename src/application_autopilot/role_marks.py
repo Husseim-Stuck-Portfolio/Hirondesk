@@ -183,6 +183,27 @@ def set_interviews_had(job_id: int, count: int, *, on: str = "", company: str = 
     return len(held_interviews(interviews_for(job_id, directory=directory)))
 
 
+def set_held_interviews(job_id: int, rounds: list[dict], *, company: str = "", directory=None) -> list[dict]:
+    """Save the interviews a role had, as edited in one place (Job overview): ``rounds`` is the full list, each
+    {"id" of an existing round or none for a new one, "date" YYYY-MM-DD or "", "stage"}. Existing rounds keep their
+    notes, questions and feedback; rounds that took place and are missing from the list are removed; interviews
+    still to come are not touched. Returns the rounds that took place."""
+    for item in rounds:
+        if item.get("date") and _day(item["date"]) is None:
+            raise ValueError(f"“{item['date']}” is not a date (YYYY-MM-DD).")
+    held = {item["id"]: item for item in held_interviews(interviews_for(job_id, directory=directory))}
+    kept = {str(item.get("id")) for item in rounds if item.get("id") in held}
+    for interview_id in set(held) - kept:
+        remove_interview(job_id, interview_id, directory)
+    for item in rounds:
+        stage = str(item.get("stage") or "Other")
+        if item.get("id") in held:
+            update_interview(job_id, item["id"], directory, date=str(item.get("date") or ""), stage=stage, done=True)
+        else:
+            add_interview(job_id, on=str(item.get("date") or ""), stage=stage, done=True, company=company, directory=directory)
+    return held_interviews(interviews_for(job_id, directory=directory))
+
+
 _COMPANY_NOISE = re.compile(r"\b(gmbh|ag|se|kg|co|inc|ltd|llc|plc|bv|sarl|s\.a\.|ug|haftungsbeschränkt|group|holding|germany|deutschland)\b\.?", re.I)
 
 
