@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from types import SimpleNamespace
 
 import streamlit as st
@@ -59,7 +60,7 @@ def _job_overview_tab(jobs: list[dict]) -> None:
 
     parked_overview = saved_for_later.parked_ids()
     marks = role_marks.load_marks()
-    interviews_had = {int(key): len(role_marks.held_interviews(value.get("interviews", []))) for key, value in marks.items()}
+    held_by_job = {int(key): role_marks.held_interviews(value.get("interviews", [])) for key, value in marks.items()}
     recent_rx = recent_rxresume_imports()
     if recent_rx:
         st.info(f"📱 {len(recent_rx)} role(s) came in from Reactive Resume in the last 7 days. They are marked in the Imported column "
@@ -111,7 +112,8 @@ def _job_overview_tab(jobs: list[dict]) -> None:
                     "Imported": ("📱 " + import_label(recent_rx[int(job["id"])]).removeprefix("Imported from ")) if int(job["id"]) in recent_rx else "",
                     "Updated": str(job.get("status_updated_at") or "")[:10],
                     "Last applied": str(job.get("latest_applied_on") or "Not recorded"),
-                    "Interviews": interviews_had.get(int(job["id"]), 0),
+                    "Interviews": interview_summary(held_by_job.get(int(job["id"]), [])),
+                    "Edit interviews": False,
                     "Listing": "Hidden duplicate" if job.get("duplicate_of_job_id") else "Current",
                     "RxResume": tracker_state,
                     "Posting": str(job.get("url") or ""),
@@ -129,7 +131,7 @@ def _job_overview_tab(jobs: list[dict]) -> None:
                 width="stretch",
                 num_rows="fixed",
                 row_height=42,
-                column_order=["Select", "Score", "Position", "Company", "Location", "Cluster", "Current state", "Imported", "Visual signal", "Updated", "Last applied", "Interviews", "Listing", "RxResume", "Posting"],
+                column_order=["Select", "Score", "Position", "Company", "Interviews", "Edit interviews", "Location", "Cluster", "Current state", "Imported", "Visual signal", "Updated", "Last applied", "Listing", "RxResume", "Posting"],
                 column_config={
                     "Select": st.column_config.CheckboxColumn("Select"),
                     "Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%d", width="small"),
@@ -143,23 +145,23 @@ def _job_overview_tab(jobs: list[dict]) -> None:
                                                             help="Roles brought in from Reactive Resume in the last 7 days, with the import date and time."),
                     "Updated": st.column_config.TextColumn("Updated", disabled=True, width="small"),
                     "Last applied": st.column_config.TextColumn("Last applied", disabled=True, width="small"),
-                    "Interviews": st.column_config.NumberColumn(
-                        "🎤 Interviews had", min_value=0, max_value=30, step=1, format="%d", width="small",
-                        help="How many interviews you had for this role. Type a number to change it; it counts in Reports & salary and in the "
-                             "report for the Agentur für Arbeit. Lowering it removes only interviews added with this count, never rounds you "
-                             "described on the role card. Add dates on the role card (🎤 Interview) to see them per month."),
+                    "Interviews": st.column_config.TextColumn(
+                        "🎤 Interviews had", disabled=True, width="medium",
+                        help="How many interviews you had for this role, and when. Tick ✏️ next to it to change them."),
+                    "Edit interviews": st.column_config.CheckboxColumn(
+                        "✏️", width="small",
+                        help="Click to set how many interviews you had for this role and the date of each. They count in Reports & salary, "
+                             "the interviews-per-month chart and the report for the Agentur für Arbeit."),
                     "Listing": st.column_config.TextColumn("Listing", disabled=True, width="small"),
                     "RxResume": st.column_config.TextColumn("RxResume", disabled=True, width="small"),
                     "Posting": st.column_config.LinkColumn("Original posting", display_text="Open ↗", disabled=True, width="small"),
                 },
             )
-            changed = {int(job_id): int(row["Interviews"]) for job_id, row in edited.iterrows()
-                       if pd.notna(row.get("Interviews")) and int(row["Interviews"]) != interviews_had.get(int(job_id), 0)}
-            if changed:
-                kept = save_interview_counts(changed, cluster_jobs)
-                st.session_state[saves_key] = st.session_state.get(saves_key, 0) + 1  # a fresh table shows the saved counts
-                st.toast(f"Interviews saved for {len(changed)} role(s)." + (" Rounds you described were kept: " + "; ".join(kept) if kept else ""))
-                st.rerun()
+            to_edit = [int(job_id) for job_id, row in edited.iterrows() if bool(row.get("Edit interviews"))]
+            if to_edit:
+                st.session_state[saves_key] = st.session_state.get(saves_key, 0) + 1  # the tick is cleared on the next run
+                job = next(item for item in cluster_jobs if int(item["id"]) == to_edit[0])
+                _interviews_dialog(job, held_by_job.get(int(job["id"]), []))
             selected_ids = {int(job_id) for job_id, row in edited.iterrows() if bool(row.get("Select"))}
             selected_jobs = [job for job in cluster_jobs if int(job["id"]) in selected_ids]
             if selected_jobs:
@@ -189,17 +191,49 @@ def _job_overview_tab(jobs: list[dict]) -> None:
                     st.rerun()
 
 
-def save_interview_counts(changed: dict[int, int], jobs: list[dict], directory=None) -> list[str]:
-    """Interview counts typed into the overview table. Returns the roles whose count stayed higher because
-    rounds described on the role card are kept."""
-    by_id = {int(job["id"]): job for job in jobs}
-    kept = []
-    for job_id, count in changed.items():
-        job = by_id.get(int(job_id)) or {}
-        result = role_marks.set_interviews_had(int(job_id), int(count), company=str(job.get("company") or ""), directory=directory)
-        if result != int(count):
-            kept.append(f"{job.get('title')} · {job.get('company')}: {result}")
-    return kept
+def interview_summary(held: list[dict]) -> str:
+    """What the Interviews cell shows: the number and the dates, e.g. "2 · 12.11.2026, 03.12.2026"."""
+    if not held:
+        return "—"
+    dates = sorted(item["date"] for item in held if item.get("date"))
+    shown = ", ".join(date.fromisoformat(day).strftime("%d.%m.%Y") for day in dates[-3:])
+    undated = len(held) - len(dates)
+    return f"{len(held)}" + (f" · {'… ' if len(dates) > 3 else ''}{shown}" if shown else "") + (f" · {undated} without date" if undated and dates else "")
+
+
+@st.dialog("🎤 Interviews you had", width="large")
+def _interviews_dialog(job: dict, held: list[dict]) -> None:
+    """How many interviews you had for one role, and when. The rounds on the role card are the same ones."""
+    job_id = int(job["id"])
+    company = str(job.get("company") or "this company")
+    held = sorted(held, key=lambda item: (item.get("date") or "9999", item.get("created_at", "")))
+    st.markdown(f"**{job.get('title') or 'Role'}** · {company}")
+    count = st.number_input(f"How many interviews did you have with {company} for this role?", min_value=0, max_value=15,
+                            value=len(held), step=1, key=f"iv_dialog_count_{job_id}")
+    stages = list(role_marks.INTERVIEW_STAGES)
+    rounds = []
+    for index in range(int(count)):
+        existing = held[index] if index < len(held) else {}
+        day_col, stage_col = st.columns(2)
+        when = day_col.date_input(f"Interview {index + 1} · date", value=date.fromisoformat(existing["date"]) if existing.get("date") else None,
+                                  max_value=date.today(), format="DD.MM.YYYY", key=f"iv_dialog_date_{job_id}_{index}",
+                                  help="Leave empty if you do not remember; it still counts, just not per month.")
+        stage = stage_col.selectbox("Stage", stages, index=stages.index(existing["stage"]) if existing.get("stage") in stages else len(stages) - 1,
+                                    key=f"iv_dialog_stage_{job_id}_{index}")
+        if existing.get("note") or existing.get("questions") or existing.get("feedback"):
+            st.caption("Has notes, questions or feedback from the role card; they are kept.")
+        rounds.append({"id": existing.get("id"), "date": when.isoformat() if when else "", "stage": stage})
+    if int(count) < len(held):
+        removed = held[int(count):]
+        detailed = sum(bool(item.get("note") or item.get("questions") or item.get("feedback")) for item in removed)
+        st.warning(f"Saving removes the last {len(removed)} interview(s)" + (f", {detailed} of them with notes or questions" if detailed else "") + ".")
+    upcoming = [item for item in role_marks.interviews_for(job_id) if item not in held and not item.get("done") and not item.get("outcome")]
+    if upcoming:
+        st.caption(f"{len(upcoming)} interview(s) still to come are kept; change them on the role card (🎤 Interview).")
+    if st.button("Save interviews", type="primary", width="stretch", key=f"iv_dialog_save_{job_id}"):
+        role_marks.set_held_interviews(job_id, rounds, company=str(job.get("company") or ""))
+        st.toast(f"Saved {len(rounds)} interview(s) for {company}.")
+        st.rerun()
 
 
 def _job_cluster_label(job: dict) -> str:
