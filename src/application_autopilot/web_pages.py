@@ -2063,7 +2063,16 @@ def skill_heatmap_data(ctx, jobs: list[dict], scope: str = "All saved roles") ->
 
     evidence = evidence_for(ctx)
     candidate_skills = evidence.get("skills", []) if evidence.get("available") else []
-    return {**_skill_heatmap_cached(jobs_in_scope(jobs, scope), candidate_skills, _load_skill_learning()["custom_skills"]), "scope": scope}
+    learning = _load_skill_learning()
+    minutes: dict[str, int] = {}
+    for session in learning["sessions"]:
+        minutes[str(session.get("skill") or "")] = minutes.get(str(session.get("skill") or ""), 0) + int(session.get("minutes") or 0)
+    # skills you are working on in the learning lab: shown in the report as training under way
+    studying = [{"skill": name, "stage": str(record.get("status") or ""), "minutes": minutes.get(name, 0)}
+                for name, record in learning["skills"].items()
+                if (record.get("focus") or str(record.get("status") or "") not in {"", "Not started"} or minutes.get(name))]
+    studying.sort(key=lambda entry: (-entry["minutes"], entry["skill"].casefold()))
+    return {**_skill_heatmap_cached(jobs_in_scope(jobs, scope), candidate_skills, learning["custom_skills"]), "scope": scope, "learning": studying}
 
 
 def interview_activity(jobs: list[dict]) -> dict:
