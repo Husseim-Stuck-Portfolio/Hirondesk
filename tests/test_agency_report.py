@@ -51,6 +51,21 @@ class AgencyReportTests(unittest.TestCase):
         self.assertEqual(data["interviews"][0]["result"], "Phone interview")
         self.assertEqual(data["interviews"][0]["date"], (TODAY - timedelta(days=15)).isoformat())
 
+    def test_undated_applications_get_their_own_bar_not_a_month(self):
+        undated = job(6, "rejected", 3, company="Beispiel AG")
+        undated["application_history"][0]["notes"] = "Synced from Reactive Resume · Date unknown: recorded when moved"
+        data = agency.activity(self.jobs + [undated], [], [], language="en")
+        months = data["trend"]["months"]
+        self.assertEqual(months[0], ("no date", 1))  # first, before the months
+        self.assertEqual(sum(count for _label, count in months[1:]), 4)  # the undated one is in no month
+        self.assertEqual(data["overall"]["applications"], 5)  # but still counts in the totals
+        self.assertEqual(data["trend"]["undated"], 1)
+
+    def test_months_chart_without_undated_applications_has_no_extra_bar(self):
+        data = agency.activity(self.jobs, [], [], language="en")
+        self.assertNotIn("no date", [label for label, _count in data["trend"]["months"]])
+        self.assertEqual(data["trend"]["undated"], 0)
+
     def test_months_selection(self):
         key = f"{TODAY.year:04d}-{TODAY.month:02d}"
         start, end = agency.month_range(key)
