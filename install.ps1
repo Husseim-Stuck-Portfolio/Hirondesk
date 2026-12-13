@@ -30,8 +30,9 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) { & $PythonCommand @PythonArgs 
 $EnvPython = Join-Path $Root ".venv\Scripts\python.exe"
 # Dependencies are reinstalled only when pyproject.toml changed since the last successful install.
 $Stamp = Join-Path $Root ".venv\.hirondesk-dependencies"
-$Fingerprint = (Get-FileHash -Algorithm SHA256 (Join-Path $Root "pyproject.toml")).Hash.ToLower()
-if ($Update -and (Test-Path $Stamp) -and ((Get-Content $Stamp -Raw).Trim() -eq $Fingerprint)) {
+# Everything in pyproject.toml but the version: a release that only bumps the version reinstalls nothing.
+$Fingerprint = (& $EnvPython (Join-Path $Root "src\application_autopilot\dependency_fingerprint.py") (Join-Path $Root "pyproject.toml") | Out-String).Trim()
+if ($Update -and $Fingerprint -and (Test-Path $Stamp) -and ((Get-Content $Stamp -Raw).Trim() -eq $Fingerprint)) {
     Write-Output "Dependencies unchanged."
 } else {
     & $EnvPython -m pip install --upgrade pip
@@ -47,4 +48,27 @@ if ($Update -and (Test-Path $Stamp) -and ((Get-Content $Stamp -Raw).Trim() -eq $
     & $EnvPython -m playwright install chromium
     Set-Content -Path $Stamp -Value $Fingerprint
 }
-Write-Output "Hirondesk is installed. Start it with .\run.ps1"
+if (-not $Update) { Write-Output "Hirondesk is installed. Start it with .\run.ps1" }
+
+# Optional Desktop shortcut with the swallow icon: only with the user's consent, and only when someone can answer.
+if (-not $Update -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+    $Desktop = [Environment]::GetFolderPath("Desktop")
+    $Shortcut = Join-Path $Desktop "Hirondesk.lnk"
+    if ($Desktop -and -not (Test-Path $Shortcut)) {
+        $Answer = Read-Host "Add a Hirondesk shortcut to your Desktop? [y/N]"
+        if ($Answer -match "^[Yy]$") {
+            try {
+                $Link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
+                $Link.TargetPath = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+                $Link.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'run.ps1')`""
+                $Link.WorkingDirectory = $Root
+                $Link.IconLocation = Join-Path $Root "src\application_autopilot\resources\brand\hirondesk.ico"
+                $Link.Description = "Start Hirondesk"
+                $Link.Save()
+                Write-Output "Shortcut added to your Desktop."
+            } catch {
+                Write-Output "Could not create the Desktop shortcut: $_"
+            }
+        }
+    }
+}

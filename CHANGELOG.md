@@ -4,7 +4,38 @@ Notable project changes are recorded here. Each version is published as a GitHub
 
 ## Unreleased
 
-- Added the Hirondesk swallow logo: in the sidebar, as the browser tab icon and at the top of the README.
+- **Added** a report for the Agentur für Arbeit in Reports & salary: key figures (response and interview rate, applications per week, applications without a reply for over 30 days, typical days to a reply) and charts (applications per month, where all applications stand, applications per week, applications by source, time to a reply) first, then the overall applications and the summary of the period, then the interviews, applications and rejections of the last N days, chosen months or a date range. Each application counts once, even when it was recorded twice or the role was saved twice. Language, details, sections, columns and notes can be customised, every row can be reviewed and edited, and the report downloads as PDF or Word. In the list of applications, those of the last 30 days and rejected ones each have their own shade, and those with no reply for over 30 days carry a small ghost.
+- **Added** CSV export in Reports & salary: a short table of just the positions and their key facts, every saved role with all fields, and every application. The report's own table of positions can also be downloaded as CSV.
+- **Added** a dated history of status changes, so reports show when a rejection or interview happened.
+- **Added** the number of interviews you had, set on every role card (🎤 Interview) or in the Job overview list: click ✏️ next to 🎤 Interviews had to set how many interviews you had with that company and the date and stage of each; the list shows the count and the dates. Every interview round now counts in Reports & salary and in the report, with a chart of interviews per month on the page and in the report.
+- **Added** the gap heatmap from Skill intelligence to the report, with a short note on how to read it: each tile is a skill the saved postings ask for, green when your CV shows it, red and dashed when it does not, and stronger colours for skills more postings ask for. Choose whether it uses the roles picked on the Skill intelligence page (all, reviewed and later, or shortlist and later; now remembered) or all saved roles.
+- **Fixed** starting an application for a role whose CV and letter you approved straight from Discover: approving them now shortlists the role and marks it ready, instead of failing with "Move this role to Shortlist or Prepare". A role approved earlier, or set to "Saved in RxResume" by a Reactive Resume sync, is shortlisted when its application starts.
+- **Fixed** sharing questions with the community stopping with "A selected question is blank or too short": blank or too-short questions are no longer offered for sharing, and any that slip into a selection are left out.
+- **Fixed** the report's summary of the period showing more rejections than the overall total: a role saved twice, or rejected without a recorded application, no longer counts in the period either.
+- **Fixed** Job overview counting roles saved for later in its figures: Positions in view, Active and Rejected leave them out, and a new Saved for later figure shows how many there are.
+- **Fixed** browser-assisted applications on macOS 13, where Playwright cannot install its Chromium: the installer now says to install Google Chrome, which Hirondesk then uses, and when Chrome is missing the app no longer suggests the built-in test browser that cannot run there (#3).
+- **Added** permanent deletion in the Answer library: delete questions with their answers and translations, and application forms and the community never add that wording again (can be undone with "Allow deleted questions to come back"). Questions shorter than 5 characters are deleted automatically unless they have an approved answer, unticked questions can be marked "never share", and the translation queue now translates paired rows into English as well as German.
+
+## 0.2.4 — 2026-12-09
+
+- **Fixed** pages opening in the middle: a page you open now starts at its top.
+- **Changed** updates are faster: dependencies are reinstalled only when they change, not for every new version (the first update after this one still reinstalls them once).
+
+## 0.2.3 — 2026-12-09
+
+- **Changed** the bottom of the sidebar: the version, Check for updates and Quit are centred.
+- **Added** the swallow icon to start Hirondesk: on macOS the installer creates **Hirondesk.app**, which runs Hirondesk without a Terminal window, keeps the swallow in the Dock while it runs and stops it when you quit it from the Dock; on Windows it can add a Desktop shortcut with the icon; on Linux, an applications menu entry.
+
+## 0.2.2 — 2026-12-07
+
+- **Changed** the sidebar logo: larger and centred.
+- **Fixed** Discover jobs crashing (duplicate key `scan_term_…`) when two chosen job families list the same title in a different case, such as "Data Scientist" and "Data scientist".
+- **Changed** job families: only titles in English and the languages of the countries you are looking in are added (German for Germany and Austria, French for France…); every language when no country is chosen. Creating and deleting families moved under a "Manage job families" switch, so the list of families no longer looks like the selection.
+
+## 0.2.1 — 2026-12-07
+
+- **Added** the Hirondesk swallow logo: in the sidebar, as the browser tab icon and at the top of the README.
+- **Smoother updates.** After you press **Update**, the page shows "Updating Hirondesk…" instead of Streamlit's "Connection error" box, then reloads by itself when the new version is ready: no second browser tab. Files of Hirondesk you changed by hand no longer stop the update: your versions are copied to `.application-autopilot/changed-by-hand/` and the new release replaces them (they are put back if the update fails). This applies to updates started from this version on.
 
 ## 0.2.0 — 2026-12-07
 
