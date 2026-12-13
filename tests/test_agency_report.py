@@ -265,7 +265,7 @@ class AgencyReportTests(unittest.TestCase):
         content = agency.build_content(data, {"language": "en", "sections": ["overall", "skills"]})
         section = next(section for section in content["sections"] if section["key"] == "skills")
         self.assertIn("12 job postings", section["paragraphs"][0])
-        self.assertIn("How to read it", section["paragraphs"][1])
+        self.assertIn("How to read it", section["charts"][0]["note"])  # under the map, with its basis
         self.assertTrue(section["charts"][0]["png"].startswith(b"\x89PNG"))
         self.assertIn(b"/Im1", agency.to_pdf(content))
         with zipfile.ZipFile(io.BytesIO(agency.to_docx(content))) as archive:
@@ -277,6 +277,31 @@ class AgencyReportTests(unittest.TestCase):
         self.assertFalse(any(s["key"] == "skills" for s in agency.build_content(data, {"language": "en", "sections": ["overall"]})["sections"]))
         data["skills"] = {"groups": {}, "job_count": 12}
         self.assertFalse(any(s["key"] == "skills" for s in agency.build_content(data, {"language": "en", "sections": ["skills"]})["sections"]))
+
+    def test_gap_heatmap_comes_with_context(self):
+        from application_autopilot.skill_intelligence import heatmap_groups
+
+        groups = heatmap_groups([
+            {"skill": "SQL", "category": "Data", "postings": 6, "has_cv_evidence": True, "required_mentions": 2},
+            {"skill": "Power BI", "category": "Data", "postings": 9, "has_cv_evidence": False, "required_mentions": 0},
+            {"skill": "Scrum", "category": "Methods", "postings": 3, "has_cv_evidence": False, "required_mentions": 0}])
+        learning = [{"skill": "Power BI", "stage": "Learning", "minutes": 200}, {"skill": "Scrum", "stage": "Not started", "minutes": 0}]
+        data = agency.activity(self.jobs, [], [agency.last_days(30, TODAY)], language="en")
+        data["skills"] = {"groups": groups, "job_count": 12, "learning": learning}
+        paragraphs = next(s for s in agency.build_content(data, {"language": "en", "sections": ["skills"]})["sections"]
+                          if s["key"] == "skills")["paragraphs"]
+        text = "\n".join(paragraphs)
+        self.assertIn("ask for 3 skills from the catalogue. The CV shows 1 of them, 2 not yet.", text)
+        self.assertIn("shown in the CV: SQL (50 %).", text)
+        self.assertIn("not yet in the CV: Power BI (75 %), Scrum (25 %).", text)
+        self.assertIn("Targeted training in skills in demand: Power BI (learning, 3 h 20 min). Study time recorded in total: 3 h 20 min.", text)
+        self.assertIn("Basis:", next(s for s in agency.build_content(data, {"language": "en", "sections": ["skills"]})["sections"]
+                                     if s["key"] == "skills")["charts"][0]["note"])
+        german = "\n".join(agency.skill_context({"groups": groups, "job_count": 12, "learning": learning}, "de"))
+        self.assertIn("Der Lebenslauf belegt 1 davon, 2 noch nicht.", german)
+        self.assertIn("Power BI (wird gelernt, 3 Std. 20 Min.)", german)
+        # without training under way there is no training sentence
+        self.assertNotIn("training", "\n".join(agency.skill_context({"groups": groups, "job_count": 12}, "en")))
 
     def test_heatmap_postings_follow_the_chosen_scope(self):
         from application_autopilot.skill_intelligence import SCOPES, jobs_in_scope
