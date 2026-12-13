@@ -402,7 +402,8 @@ def activity(jobs: list[dict], events: list[dict], ranges: list[tuple[date, date
                     if numbered:
                         entry["result"] += f" ({text['round'].format(number=number)})"
                     interviews.append(entry)
-        if history and role not in counted_roles:  # a role saved twice counts once in the outcomes
+        counted = bool(history) and role not in counted_roles  # a role saved twice counts once in the outcomes
+        if counted:
             counted_roles.add(role)
             totals["roles"] += 1
             totals["companies"].add(role[0][0] or str(job.get("company") or "").casefold())
@@ -425,7 +426,7 @@ def activity(jobs: list[dict], events: list[dict], ranges: list[tuple[date, date
         for day in history:
             if _within(day, ranges):
                 applications.append(row(job, day, status, marked=True))
-        if status == "rejected" and _within(reached.get("rejected"), ranges):
+        if counted and status == "rejected" and _within(reached.get("rejected"), ranges):  # the same roles as the total
             rejections.append(row(job, reached["rejected"], "rejected"))
     for rows in (applications, rejections, interviews):
         rows.sort(key=lambda item: (item["sort"], item["company"].casefold()))

@@ -44,6 +44,13 @@ class AgencyReportTests(unittest.TestCase):
         self.assertEqual(data["overall"]["open"], 1)
         self.assertEqual(data["applications"][1]["result"], "Absage")
 
+    def test_period_rejections_never_exceed_the_total(self):
+        saved_twice = {**job(2, "rejected", 10, changed_days_ago=3), "id": 6, "url": "https://jobs.example/6"}  # same role, saved again
+        never_applied = job(7, "rejected", None, changed_days_ago=2)  # rejected, but no application recorded
+        data = agency.activity(self.jobs + [saved_twice, never_applied], [], [(TODAY - timedelta(days=365), TODAY)])
+        self.assertEqual(data["overall"]["rejections"], 2)
+        self.assertEqual(sorted(row["job_id"] for row in data["rejections"]), [2, 4])
+
     def test_status_history_dates_win_over_the_last_change(self):
         events = [{"job_id": 3, "status": "screening", "changed_at": (TODAY - timedelta(days=15)).isoformat()},
                   {"job_id": 3, "status": "interview", "changed_at": (TODAY - timedelta(days=8)).isoformat()}]
