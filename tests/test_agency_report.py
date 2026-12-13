@@ -51,6 +51,21 @@ class AgencyReportTests(unittest.TestCase):
         self.assertEqual(data["interviews"][0]["result"], "Phone interview")
         self.assertEqual(data["interviews"][0]["date"], (TODAY - timedelta(days=15)).isoformat())
 
+    def test_undated_applications_get_their_own_bar_not_a_month(self):
+        undated = job(6, "rejected", 3, company="Beispiel AG")
+        undated["application_history"][0]["notes"] = "Synced from Reactive Resume · Date unknown: recorded when moved"
+        data = agency.activity(self.jobs + [undated], [], [], language="en")
+        months = data["trend"]["months"]
+        self.assertEqual(months[0], ("no date", 1))  # first, before the months
+        self.assertEqual(sum(count for _label, count in months[1:]), 4)  # the undated one is in no month
+        self.assertEqual(data["overall"]["applications"], 5)  # but still counts in the totals
+        self.assertEqual(data["trend"]["undated"], 1)
+
+    def test_months_chart_without_undated_applications_has_no_extra_bar(self):
+        data = agency.activity(self.jobs, [], [], language="en")
+        self.assertNotIn("no date", [label for label, _count in data["trend"]["months"]])
+        self.assertEqual(data["trend"]["undated"], 0)
+
     def test_months_selection(self):
         key = f"{TODAY.year:04d}-{TODAY.month:02d}"
         start, end = agency.month_range(key)
@@ -119,8 +134,8 @@ class AgencyReportTests(unittest.TestCase):
         labels = [label for label, _value, _note in agency.figures(data, {"language": "en"})]
         self.assertIn("Response rate", labels)
         content = agency.build_content(data, {"language": "en", "sections": ["charts", "figures", "applications"]})
-        self.assertEqual([section["key"] for section in content["sections"]], ["charts", "figures", "applications"])
-        self.assertTrue(content["sections"][0]["charts"])
+        self.assertEqual([section["key"] for section in content["sections"]], ["figures", "charts", "applications"])
+        self.assertTrue(content["sections"][1]["charts"])
         with zipfile.ZipFile(io.BytesIO(agency.to_docx(content))) as archive:
             self.assertTrue(any(name.startswith("word/media/chart") for name in archive.namelist()))
             self.assertIn("Response rate", archive.read("word/document.xml").decode())
@@ -153,7 +168,35 @@ class AgencyReportTests(unittest.TestCase):
         titles = [chart["title"] for chart in agency.charts(data, "en")]
         self.assertIn("Applications by source", titles)
         self.assertIn("Time to a reply (weeks)", titles)
-        self.assertEqual(agency.SECTIONS[:4], ("overall", "summary", "figures", "charts"))  # stats follow the summary
+        self.assertEqual(agency.SECTIONS[:5], ("figures", "charts", "overall", "summary", "interviews"))  # key figures and charts first
+
+    def test_key_figures_charts_summary_and_interviews_open_the_report(self):
+        old = ["overall", "summary", "applications", "rejections", "interviews", "figures", "charts"]
+        saved = {"sections": old, "known_sections": list(agency.SECTIONS)}
+        self.assertEqual(agency.section_order(saved), ["figures", "charts", "overall", "summary", "interviews", "applications", "rejections"])
+        # a section removed stays removed; key figures and charts stay on top even in newer saved settings
+        self.assertEqual(agency.section_order({**saved, "sections": ["overall", "charts", "applications"]}), ["charts", "overall", "applications"])
+        self.assertEqual(agency.section_order({**saved, "layout": agency.LAYOUT})[:2], ["figures", "charts"])
+        # and the report puts them first whatever order it is given, in PDF and Word alike
+        data = agency.activity(self.jobs, [], [agency.last_days(30, TODAY)], language="de")
+        content = agency.build_content(data, {"language": "de", "sections": old})
+        self.assertEqual([section["key"] for section in content["sections"]], ["figures", "charts", "overall", "summary", "interviews", "applications", "rejections"])
+        pdf_text = agency.to_pdf(content)
+        self.assertLess(pdf_text.index(b"(Kennzahlen)"), pdf_text.index(b"(Gesamt\xfcbersicht seit Beginn der Suche)"))
+        with zipfile.ZipFile(io.BytesIO(agency.to_docx(content))) as archive:
+            document = archive.read("word/document.xml").decode()
+        self.assertLess(document.index(">Kennzahlen<"), document.index(">Verlauf und Ergebnisse<"))
+        self.assertLess(document.index(">Verlauf und Ergebnisse<"), document.index("Gesamtübersicht seit Beginn der Suche"))
+        # the interviews of the period follow the summary of the period
+        self.assertLess(document.index("Zusammenfassung des Zeitraums"), document.index("Vorstellungsgespräche im Zeitraum"))
+        self.assertLess(document.index("Vorstellungsgespräche im Zeitraum"), document.index("Bewerbungen im Zeitraum ("))
+        self.assertLess(pdf_text.index(b"(Zusammenfassung des Zeitraums)"), pdf_text.index(b"(Vorstellungsgespr\xe4che im Zeitraum"))
+        self.assertLess(pdf_text.index(b"(Vorstellungsgespr\xe4che im Zeitraum"), pdf_text.index(b"(Bewerbungen im Zeitraum \\("))
+        # sections new to these settings join in their place, after the move
+        self.assertEqual(agency.section_order({"sections": ["overall", "summary", "applications"],
+                                               "known_sections": ["overall", "summary", "applications"]}),
+                         ["figures", "charts", "overall", "summary", "interviews", "applications", "rejections", "skills"])
+        self.assertEqual(agency.section_order({}), list(agency.SECTIONS))
 
     def test_interviews_recorded_on_the_card_count_every_round(self):
         def on(days):
@@ -200,6 +243,43 @@ class AgencyReportTests(unittest.TestCase):
             db.update_status(connection, job_id, "rejected")
             self.assertEqual([row["status"] for row in db.list_status_events(connection)], ["interview", "rejected"])
             connection.close()
+
+    def test_gap_heatmap_section_with_explanation(self):
+        from application_autopilot.skill_intelligence import heatmap_groups
+
+        rows = [{"skill": "SQL", "category": "Data", "postings": 6, "has_cv_evidence": True, "required_mentions": 2},
+                {"skill": "Power BI", "category": "Data", "postings": 9, "has_cv_evidence": False, "required_mentions": 0},
+                {"skill": "Rust", "category": "Engineering", "postings": 0, "has_cv_evidence": False, "required_mentions": 0}]
+        groups = heatmap_groups(rows)
+        self.assertEqual([row["skill"] for row in groups["Data"]], ["Power BI", "SQL"])  # most-asked first
+        self.assertNotIn("Engineering", groups)  # skills no posting asks for are left out
+        data = agency.activity(self.jobs, [], [agency.last_days(30, TODAY)], language="en")
+        data["skills"] = {"groups": groups, "job_count": 12}
+        content = agency.build_content(data, {"language": "en", "sections": ["overall", "skills"]})
+        section = next(section for section in content["sections"] if section["key"] == "skills")
+        self.assertIn("12 job postings", section["paragraphs"][0])
+        self.assertIn("How to read it", section["paragraphs"][1])
+        self.assertTrue(section["charts"][0]["png"].startswith(b"\x89PNG"))
+        self.assertIn(b"/Im1", agency.to_pdf(content))
+        with zipfile.ZipFile(io.BytesIO(agency.to_docx(content))) as archive:
+            self.assertIn("word/media/chart1.png", archive.namelist())
+        data["skills"] = {"groups": groups, "job_count": 5, "scope": "Shortlist and later"}
+        scoped = agency.build_content(data, {"language": "en", "sections": ["skills"]})["sections"][0]
+        self.assertIn("5 job postings saved in Hirondesk (only roles shortlisted or later)", scoped["paragraphs"][0])
+        # left out when the section is not chosen or no posting names a catalogued skill
+        self.assertFalse(any(s["key"] == "skills" for s in agency.build_content(data, {"language": "en", "sections": ["overall"]})["sections"]))
+        data["skills"] = {"groups": {}, "job_count": 12}
+        self.assertFalse(any(s["key"] == "skills" for s in agency.build_content(data, {"language": "en", "sections": ["skills"]})["sections"]))
+
+    def test_heatmap_postings_follow_the_chosen_scope(self):
+        from application_autopilot.skill_intelligence import SCOPES, jobs_in_scope
+
+        roles = [{"id": 1, "status": "discovered"}, {"id": 2, "status": "reviewing"}, {"id": 3, "status": "shortlisted"},
+                 {"id": 4, "status": "submitted_verified"}]
+        self.assertEqual(SCOPES[0], "All saved roles")
+        self.assertEqual([r["id"] for r in jobs_in_scope(roles, "All saved roles")], [1, 2, 3, 4])
+        self.assertEqual([r["id"] for r in jobs_in_scope(roles, "Reviewed and later")], [2, 3, 4])
+        self.assertEqual([r["id"] for r in jobs_in_scope(roles, "Shortlist and later")], [3, 4])
 
 
 if __name__ == "__main__":

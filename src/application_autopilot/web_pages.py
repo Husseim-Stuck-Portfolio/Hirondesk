@@ -2039,6 +2039,33 @@ def _interview_rounds() -> dict[int, list[dict]]:
     return {int(key): value.get("interviews", []) for key, value in _role_marks.load_marks().items() if value.get("interviews")}
 
 
+@st.cache_data(show_spinner=False, max_entries=8)
+def _skill_heatmap_cached(jobs: list[dict], candidate_skills: list[str], custom_skills: list[dict]) -> dict:
+    from application_autopilot.skill_intelligence import analyze_skill_demand, heatmap_groups
+
+    analysis = analyze_skill_demand(jobs, candidate_skills, custom_skills)
+    return {"groups": heatmap_groups(analysis["skills"]), "job_count": analysis["job_count"]}
+
+
+def skill_page_scope() -> str:
+    """The postings chosen on the Skill intelligence page (remembered there)."""
+    from application_autopilot.skill_intelligence import SCOPES
+    from application_autopilot.web_common import _load_local_settings
+
+    scope = st.session_state.get("skill_demand_scope") or _load_local_settings().get("skill_demand_scope")
+    return scope if scope in SCOPES else SCOPES[0]
+
+
+def skill_heatmap_data(ctx, jobs: list[dict], scope: str = "All saved roles") -> dict:
+    """The Skill intelligence gap heatmap for the report: {"groups", "job_count", "scope"}."""
+    from application_autopilot.skill_intelligence import jobs_in_scope
+    from application_autopilot.web_common import _load_skill_learning
+
+    evidence = evidence_for(ctx)
+    candidate_skills = evidence.get("skills", []) if evidence.get("available") else []
+    return {**_skill_heatmap_cached(jobs_in_scope(jobs, scope), candidate_skills, _load_skill_learning()["custom_skills"]), "scope": scope}
+
+
 def interview_activity(jobs: list[dict]) -> dict:
     from application_autopilot import agency_report as agency
 
@@ -2131,7 +2158,7 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
     from application_autopilot.private_store import load_json, save_json
 
     st.markdown("#### Report your job search to the Agentur für Arbeit")
-    st.caption("A proof of your own efforts (Nachweis der Eigenbemühungen): it starts with the overall picture of all your applications, "
+    st.caption("A proof of your own efforts (Nachweis der Eigenbemühungen): it starts with key figures and charts, then the overall picture of all your applications, "
                "then lists the applications, rejections and interviews of the period you choose. Review and adjust everything, then "
                "download it as PDF or Word. Nothing is sent: you hand in or upload the file yourself.")
     data_dir = database_path().parent
@@ -2181,14 +2208,9 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
         title = st.text_input("Report title", value=saved.get("title") or agency.TEXT[language]["title"], key=f"agency_title_{language}")
         section_labels = {"overall": "Overall picture (all applications so far)", "figures": "Key figures (rates, per week, ghosted, days to a reply)",
                           "charts": "Charts (per month, outcomes, per week, sources, time to a reply)", "summary": "Summary of the period",
-                          "applications": "Applications", "rejections": "Rejections", "interviews": "Interviews"}
-        known = saved.get("known_sections") or ["overall", "summary", "applications", "rejections", "interviews"]
-        chosen = saved.get("sections", agency.SECTIONS)
-        if list(chosen) == ["overall", "figures", "charts", "summary", "applications", "rejections", "interviews"]:
-            chosen = list(agency.SECTIONS)  # the earlier default order: figures and charts now follow the summary
-        new = [item for item in agency.SECTIONS if item not in known and item not in chosen]
-        default_sections = ([item for item in agency.SECTIONS if item in chosen or item in new] if new  # new sections join in their place
-                            else [item for item in chosen if item in agency.SECTIONS])
+                          "applications": "Applications", "rejections": "Rejections", "interviews": "Interviews",
+                          "skills": "Gap heatmap (skills the postings ask for, with CV evidence), with how to read it"}
+        default_sections = agency.section_order(saved)
         sections = st.multiselect("Sections, in this order", list(agency.SECTIONS), default=default_sections,
                                   format_func=section_labels.get, key="agency_sections",
                                   help="Sections you add later appear here by default; remove any you do not want.")
@@ -2199,9 +2221,19 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
         note = st.text_area("Notes at the end (optional)", value=saved.get("note", ""), key="agency_note",
                             placeholder="For example: job fair visit, course, applications by post that are not in Hirondesk")
         signature = st.checkbox("Add a line for place, date and signature", value=bool(saved.get("signature", True)), key="agency_signature")
+        skills_scope = saved.get("skills_scope", "page")
+        if "skills" in sections:
+            page_scope = skill_page_scope()
+            skills_scope = st.radio("Roles in the gap heatmap", ["page", "all"], horizontal=True, index=0 if skills_scope == "page" else 1,
+                                    format_func={"page": f"As on Skill intelligence ({page_scope})", "all": "All saved roles"}.get,
+                                    key="agency_skills_scope",
+                                    help="Use the postings chosen on the Skill intelligence page (all, reviewed and later, or shortlist and later), "
+                                         "or always every saved role.")
 
     channels, events = _report_sources()
     data = agency.activity(jobs, events, ranges, channels=channels, language=language, rounds=_interview_rounds())
+    if "skills" in sections:
+        data["skills"] = skill_heatmap_data(ctx, jobs, skill_page_scope() if skills_scope == "page" else "All saved roles")
     overall = data["overall"]
     ui.stat_row([
         ("Applications (all time)", overall["applications"], f"{overall['companies']} employer(s)", "📨", "blue"),
@@ -2238,10 +2270,12 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
             for chart in drawn:
                 st.markdown(f"**{chart['title']}**")
                 st.image(chart["png"], width="stretch")
+                if chart.get("note"):
+                    st.caption(chart["note"])
     to_save = {"language": language, "name": options["name"], "customer_number": options["customer_number"], "office": options["office"],
                "title": options["title"] if options["title"] != agency.TEXT[language]["title"] else "", "sections": sections,
                "columns": options["columns"], "note": note, "signature": signature, "days": st.session_state.get("agency_days", saved.get("days", 30)),
-               "known_sections": list(agency.SECTIONS)}
+               "known_sections": list(agency.SECTIONS), "skills_scope": skills_scope, "layout": agency.LAYOUT}
     if to_save != {key: saved.get(key) for key in to_save}:
         save_json(AGENCY_SETTINGS, to_save, data_dir)  # remembered for the next report
     stamp = date.today().isoformat()

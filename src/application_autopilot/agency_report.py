@@ -1,8 +1,8 @@
 """Exports from Reports & salary: CSV files of every record, and an activity report
 for the Agentur für Arbeit / Jobcenter (proof of your own job search efforts).
 
-The report starts with the overall picture (all applications so far), then the
-chosen period: applications, rejections and interviews. It is written as PDF or
+The report starts with key figures and charts, then the overall picture (all
+applications so far) and the chosen period: applications, rejections and interviews. It is written as PDF or
 Word (.docx) without any extra library, so it works on every installation.
 Nothing is sent anywhere: the files are only downloaded.
 """
@@ -52,6 +52,9 @@ TEXT = {
         "f_applications": "Bewerbungen gesamt", "f_period": "Bewerbungen im Zeitraum", "f_companies": "Arbeitgeber",
         "f_per_week": "Bewerbungen pro Woche", "f_response": "Rückmeldequote", "f_interview": "Gesprächsquote",
         "f_since": "seit {start}", "f_response_note": "Absage, Gespräch oder Angebot", "f_interview_note": "inkl. Telefoninterviews",
+        "undated_bar": "ohne Datum",
+        "undated_note": "„ohne Datum“: {count} Bewerbungen, die nachträglich erfasst wurden; ihr Versanddatum ist nicht überliefert. "
+                        "Sie zählen in allen Summen mit.",
         "chart_months": "Bewerbungen pro Monat (gesamte Suche)", "chart_outcomes": "Stand aller Bewerbungen",
         "chart_weeks": "Bewerbungen im Zeitraum pro Woche", "week": "KW",
         "f_ghosted": "Ohne Rückmeldung", "f_ghosted_note": "seit über 30 Tagen", "f_reply_days": "Tage bis zur Rückmeldung",
@@ -65,6 +68,15 @@ TEXT = {
         "months": ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"],
         "last_days": "Letzte {days} Tage ({start} bis {end})",
         "range": "{start} bis {end}",
+        "skills": "Gap-Heatmap: gefragte Fähigkeiten und Lebenslauf",
+        "skills_intro": "Welche Fähigkeiten verlangen die {jobs} in Hirondesk gespeicherten Stellenanzeigen{scope}, und welche davon belegt der Lebenslauf?",
+        "skills_howto": "So lesen Sie die Karte: Jede Kachel ist eine Fähigkeit, nach Bereich gruppiert. Grün heißt, der Lebenslauf nennt sie; "
+                        "rot gestrichelt heißt, die Anzeigen verlangen sie, der Lebenslauf aber nicht (eine Nachweislücke, nicht unbedingt fehlendes Können). "
+                        "Je kräftiger die Farbe, desto mehr Anzeigen fragen danach. Kräftig rote Kacheln sind die lohnendsten Ziele für eine Weiterbildung.",
+        "skills_chart": "Fähigkeiten in {jobs} Stellenanzeigen",
+        "skills_evidence": "im Lebenslauf belegt", "skills_gap": "nicht im Lebenslauf (Lücke)", "skills_darker": "kräftiger = in mehr Anzeigen gefragt",
+        "skills_scopes": {"Reviewed and later": " (nur Stellen ab der Prüfung)", "Shortlist and later": " (nur Stellen ab der Shortlist)"},
+        "skills_share": "{share} % der Anzeigen", "skills_required": "{count}× Pflicht", "skills_more": "+ {count} weitere",
     },
     "en": {
         "title": "Job search activity report",
@@ -92,6 +104,9 @@ TEXT = {
         "f_applications": "Applications in total", "f_period": "Applications in the period", "f_companies": "Employers",
         "f_per_week": "Applications per week", "f_response": "Response rate", "f_interview": "Interview rate",
         "f_since": "since {start}", "f_response_note": "rejection, interview or offer", "f_interview_note": "incl. phone screenings",
+        "undated_bar": "no date",
+        "undated_note": "\"no date\": {count} applications recorded afterwards, whose sending date was not kept. "
+                        "They count in every total.",
         "chart_months": "Applications per month (whole search)", "chart_outcomes": "Where all applications stand",
         "chart_weeks": "Applications in the period per week", "week": "Wk",
         "f_ghosted": "Ghosted", "f_ghosted_note": "no reply for over 30 days", "f_reply_days": "Days to a reply",
@@ -105,16 +120,41 @@ TEXT = {
         "months": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
         "last_days": "Last {days} days ({start} to {end})",
         "range": "{start} to {end}",
+        "skills": "Gap heatmap: skills in demand and your CV",
+        "skills_intro": "Which skills the {jobs} job postings saved in Hirondesk{scope} ask for, and which of them the CV shows.",
+        "skills_howto": "How to read it: each tile is one skill, grouped by area. Green means the CV mentions it; red with a dashed border "
+                        "means the postings ask for it but the CV does not (a gap in evidence, not necessarily a missing skill). "
+                        "The stronger the colour, the more postings ask for it. Strong red tiles are the most worthwhile targets for training.",
+        "skills_chart": "Skills in {jobs} job postings",
+        "skills_evidence": "shown in the CV", "skills_gap": "not in the CV (gap)", "skills_darker": "stronger = asked for in more postings",
+        "skills_scopes": {"Reviewed and later": " (only roles reviewed or later)", "Shortlist and later": " (only roles shortlisted or later)"},
+        "skills_share": "{share} % of postings", "skills_required": "{count}× required", "skills_more": "+ {count} more",
     },
 }
 COLUMNS = ("date", "company", "title", "location", "channel", "result", "link")
 DEFAULT_COLUMNS = ("date", "company", "title", "location", "channel", "result")
-SECTIONS = ("overall", "summary", "figures", "charts", "applications", "rejections", "interviews")
+SECTIONS = ("figures", "charts", "overall", "summary", "interviews", "applications", "rejections", "skills")
+LEAD = ("figures", "charts", "overall", "summary", "interviews")  # always open the report, in this order, when chosen
+LAYOUT = 2
 MARKS = ("recent", "rejected", "ghosted")
 MARK_FILLS = {"recent": "D6E6FA", "rejected": "F8D9D9"}  # light blue, light red; ghosted rows get a ghost
 GHOST = "\U0001F47B"
 COLUMN_WEIGHTS = {"date": 1.45, "company": 2.0, "title": 2.6, "location": 1.2, "channel": 1.6, "result": 1.8, "link": 2.6}
 
+
+def section_order(saved: dict) -> list[str]:
+    """The sections to preselect from the saved report settings, in order.
+
+    Sections added in a later version join in their place. Key figures, charts, the overall picture, the
+    summary of the period and the interviews always come first, in that order (the report puts them there
+    whatever the order); the other sections keep the order chosen."""
+    known = saved.get("known_sections") or ["overall", "summary", "applications", "rejections", "interviews"]
+    chosen = [item for item in saved.get("sections", SECTIONS) if item in SECTIONS]
+    new = [item for item in SECTIONS if item not in known and item not in chosen]
+    if new:  # new sections join in their place
+        chosen = [item for item in SECTIONS if item in chosen or item in new]
+    chosen = [item for item in LEAD if item in chosen] + [item for item in chosen if item not in LEAD]
+    return chosen
 
 # ---------------------------------------------------------------- CSV exports
 CSV_FIELDS = (
@@ -130,6 +170,14 @@ def _csv_bytes(header: list[str], rows: list[list], delimiter: str) -> bytes:
     writer.writerow(header)
     writer.writerows(rows)
     return buffer.getvalue().encode("utf-8-sig")  # BOM so Excel reads umlauts correctly
+
+
+UNDATED_MARKER = "date unknown"  # in an application's notes: the day stored is when it was recorded, not when it was sent
+
+
+def is_undated(item: dict) -> bool:
+    """True for an application whose real date is not known (marked "Date unknown" in its notes)."""
+    return UNDATED_MARKER in str(item.get("notes") or "").casefold()
 
 
 def unique_applications(jobs: list[dict]) -> list[dict]:
@@ -164,7 +212,7 @@ def unique_applications(jobs: list[dict]) -> list[dict]:
             if any(not seen or not location or seen == location for seen in locations):
                 continue  # the same application, recorded twice
             locations.append(location)
-            result.append({"job": job, "day": day, "item": item})
+            result.append({"job": job, "day": day, "item": item, "undated": is_undated(item)})
     result.sort(key=lambda entry: (entry["day"], int(entry["job"].get("id") or 0)))
     return result
 
@@ -321,6 +369,13 @@ def activity(jobs: list[dict], events: list[dict], ranges: list[tuple[date, date
 
     applications, rejections, interviews = [], [], []
     applied = _application_days(jobs)
+    dated: dict[int, list[date]] = {}
+    undated = 0
+    for entry in unique_applications(jobs):
+        if entry["undated"]:
+            undated += 1
+        else:
+            dated.setdefault(int(entry["job"].get("id") or 0), []).append(entry["day"])
     totals = {"applications": sum(len(days) for days in applied.values()), "rejections": 0, "interviews": 0, "offers": 0, "open": 0,
               "withdrawn": 0, "responded": 0, "roles": 0, "current": {}, "companies": set(), "first": None,
               "ghosted": 0, "reply_days": [], "sources": {}, "interviews_held": 0, "interview_dates": []}
@@ -377,7 +432,7 @@ def activity(jobs: list[dict], events: list[dict], ranges: list[tuple[date, date
     totals["companies"] = len(totals["companies"] - {""})
     span = (min(start for start, _end in ranges), max(end for _start, end in ranges)) if ranges else None
     return {"applications": applications, "rejections": rejections, "interviews": interviews, "overall": totals,
-            "trend": {**_trend(applied, ranges, language), "interviews": _months(totals["interview_dates"], language, applied)}, "span": span}
+            "trend": {**_trend(dated, ranges, language, undated=undated), "interviews": _months(totals["interview_dates"], language, applied)}, "span": span}
 
 
 def _months(days: list[date], language: str, applied: dict[int, list[date]] | None = None) -> list[tuple[str, int]]:
@@ -397,8 +452,9 @@ def _months(days: list[date], language: str, applied: dict[int, list[date]] | No
     return result
 
 
-def _trend(applied: dict[int, list[date]], ranges: list[tuple[date, date]], language: str) -> dict:
-    """Counts for the charts: applications per month over the whole search, and per week in the period."""
+def _trend(applied: dict[int, list[date]], ranges: list[tuple[date, date]], language: str, *, undated: int = 0) -> dict:
+    """Counts for the charts: applications per month over the whole search, and per week in the period.
+    ``undated`` applications (real date not known) get their own first bar in the months chart, never a month."""
     text = TEXT[language]
     days = sorted(day for values in applied.values() for day in values)
     months: list[tuple[str, int]] = []
@@ -411,6 +467,8 @@ def _trend(applied: dict[int, list[date]], ranges: list[tuple[date, date]], lang
         while (year, month) <= (last.year, last.month):
             months.append((f"{text['months'][month - 1][:3]} {str(year)[2:]}", counts.get((year, month), 0)))
             year, month = (year, month + 1) if month < 12 else (year + 1, 1)
+    if undated:
+        months.insert(0, (text["undated_bar"], undated))
     weeks: list[tuple[str, int]] = []
     if ranges:
         start, end = min(start for start, _end in ranges), max(end for _start, end in ranges)
@@ -420,7 +478,7 @@ def _trend(applied: dict[int, list[date]], ranges: list[tuple[date, date]], lang
             count = sum(1 for day in days if monday <= day <= sunday and _within(day, ranges))
             weeks.append((f"{text['week']} {monday.isocalendar()[1]}", count))
             monday += timedelta(days=7)
-    return {"months": months, "weeks": weeks}
+    return {"months": months, "weeks": weeks, "undated": undated}
 
 
 def figures(data: dict, options: dict | None = None) -> list[tuple[str, str, str]]:
@@ -455,6 +513,7 @@ def figures(data: dict, options: dict | None = None) -> list[tuple[str, str, str
 
 # ---------------------------------------------------------------- charts (PNG, drawn with Pillow, which Streamlit installs)
 CHART_BLUE, CHART_TEXT, CHART_MUTED, CHART_GRID = (37, 125, 224), (25, 25, 25), (102, 102, 102), (226, 230, 234)
+CHART_UNDATED = (160, 168, 176)  # the "no date" bar: applications whose real date is not known
 CHART_SCALE = 2  # drawn at twice the size so it stays sharp in print
 
 
@@ -483,7 +542,7 @@ def _png(image) -> bytes:
     return buffer.getvalue()
 
 
-def bar_chart_png(values: list[tuple[str, int]], width: int = 640, height: int = 180) -> bytes | None:
+def bar_chart_png(values: list[tuple[str, int]], width: int = 640, height: int = 180, *, muted_first: bool = False) -> bytes | None:
     """Vertical bars, one hue, value labels on top (every bar when there are few, else the highest only)."""
     try:
         from PIL import Image, ImageDraw
@@ -508,8 +567,9 @@ def bar_chart_png(values: list[tuple[str, int]], width: int = 640, height: int =
         bar_h = plot_h * count / peak
         if count:
             y0 = height * k - bottom - bar_h
-            draw.rounded_rectangle([x, y0, x + bar, height * k - bottom], radius=min(4 * k, bar / 2, bar_h / 2), fill=CHART_BLUE)
-            draw.rectangle([x, height * k - bottom - min(bar_h, 4 * k), x + bar, height * k - bottom], fill=CHART_BLUE)  # flat at the baseline
+            fill = CHART_UNDATED if muted_first and index == 0 else CHART_BLUE
+            draw.rounded_rectangle([x, y0, x + bar, height * k - bottom], radius=min(4 * k, bar / 2, bar_h / 2), fill=fill)
+            draw.rectangle([x, height * k - bottom - min(bar_h, 4 * k), x + bar, height * k - bottom], fill=fill)  # flat at the baseline
         if show_all or count == peak:
             text = str(count)
             draw.text((x + bar / 2, height * k - bottom - bar_h - 3 * k), text, fill=CHART_TEXT, font=value_font, anchor="md")
@@ -547,6 +607,99 @@ def outcome_chart_png(values: list[tuple[str, int]], width: int = 640) -> bytes 
     return _png(image)
 
 
+HEAT_EVIDENCE, HEAT_GAP = (22, 135, 127), (214, 91, 79)  # teal and red, as on the Skill intelligence page
+HEAT_PER_GROUP = 8  # tiles per area; the rest is counted in a "+ N more" tile
+
+
+def _heat_fill(colour: tuple[int, int, int], share: float) -> tuple[tuple[int, int, int], bool]:
+    """The tile colour on white (stronger when more postings ask for the skill) and whether its text is white."""
+    alpha = 0.12 + 0.78 * min(1.0, share * 2.5)
+    return tuple(round(255 * (1 - alpha) + part * alpha) for part in colour), alpha > 0.55
+
+
+def heatmap_png(groups: dict[str, list[dict]], job_count: int, language: str = "de", width: int = 640) -> bytes | None:
+    """The gap heatmap as a picture: one row of tiles per area. Green tiles: the CV shows the skill; red dashed: it does not.
+    groups: {area: [{"skill", "postings", "has_cv_evidence", "required_mentions"}]}, most-asked first."""
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        return None
+    groups = {group: rows for group, rows in groups.items() if rows}
+    if not groups:
+        return None
+    text, k, total = TEXT[language], CHART_SCALE, max(1, job_count)
+    name_font, note_font, group_font = _font(9), _font(7), _font(9)
+    measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    label_w, gap, tile_h, pad, legend_h = 118, 5, 32, 6, 22
+    area_w = width - label_w
+
+    def text_w(value: str, font) -> float:
+        return measure.textlength(value, font=font) / k
+
+    layout, y = [], legend_h + 4  # (group, [(x, y, w, row or None, label, note)]), in points
+    for group, rows in groups.items():
+        x, start, tiles = 0.0, y, []
+        shown = rows[:HEAT_PER_GROUP]
+        items = [(row, row["skill"], text["skills_share"].format(share=round(100 * row["postings"] / total))
+                  + (" · " + text["skills_required"].format(count=row["required_mentions"]) if row.get("required_mentions") else ""))
+                 for row in shown]
+        if len(rows) > len(shown):
+            items.append((None, text["skills_more"].format(count=len(rows) - len(shown)), ""))
+        for row, label, note in items:
+            tile_w = min(area_w, max(64.0, text_w(label, name_font), text_w(note, note_font)) + 2 * pad)
+            if x and x + tile_w > area_w:
+                x, y = 0.0, y + tile_h + gap
+            tiles.append((x, y, tile_w, row, label, note))
+            x += tile_w + gap
+        layout.append((group, start, tiles))
+        y += tile_h + gap + 6
+    height = y
+
+    image = Image.new("RGB", (width * k, int(height * k)), "white")
+    draw = ImageDraw.Draw(image)
+
+    def dashed(box: list[float], colour: tuple[int, int, int]) -> None:
+        x0, y0, x1, y1 = box
+        dash, space = 4 * k, 3 * k
+        for a, b, horizontal, fixed in ((x0, x1, True, y0), (x0, x1, True, y1), (y0, y1, False, x0), (y0, y1, False, x1)):
+            position = a
+            while position < b:
+                end = min(b, position + dash)
+                draw.line([(position, fixed), (end, fixed)] if horizontal else [(fixed, position), (fixed, end)], fill=colour, width=k * 3 // 2)
+                position = end + space
+
+    # legend
+    x = 0.0
+    for colour, label, is_gap in ((HEAT_EVIDENCE, text["skills_evidence"], False), (HEAT_GAP, text["skills_gap"], True)):
+        box = [x * k, 4 * k, (x + 14) * k, 14 * k]
+        draw.rectangle(box, fill=_heat_fill(colour, 0.3)[0])
+        if is_gap:
+            dashed(box, colour)
+        else:
+            draw.rectangle(box, outline=colour, width=k * 3 // 2)
+        draw.text(((x + 19) * k, 9 * k), label, fill=CHART_MUTED, font=note_font, anchor="lm")
+        x += 19 + text_w(label, note_font) + 16
+    draw.text((x * k, 9 * k), text["skills_darker"], fill=CHART_MUTED, font=note_font, anchor="lm")
+
+    for group, start, tiles in layout:
+        draw.text((0, (start + tile_h / 2) * k), group, fill=CHART_TEXT, font=group_font, anchor="lm")
+        for tile_x, tile_y, tile_w, row, label, note in tiles:
+            box = [(label_w + tile_x) * k, tile_y * k, (label_w + tile_x + tile_w) * k, (tile_y + tile_h) * k]
+            if row is None:  # "+ N more"
+                draw.rounded_rectangle(box, radius=5 * k, fill=(245, 247, 250))
+                draw.text(((label_w + tile_x + pad) * k, (tile_y + tile_h / 2) * k), label, fill=CHART_MUTED, font=note_font, anchor="lm")
+                continue
+            colour = HEAT_EVIDENCE if row["has_cv_evidence"] else HEAT_GAP
+            fill, light_text = _heat_fill(colour, row["postings"] / total)
+            draw.rounded_rectangle(box, radius=5 * k, fill=fill, outline=None if not row["has_cv_evidence"] else colour, width=k * 3 // 2)
+            if not row["has_cv_evidence"]:
+                dashed(box, colour)
+            ink = (255, 255, 255) if light_text else ((15, 77, 71) if row["has_cv_evidence"] else (124, 36, 32))
+            draw.text(((label_w + tile_x + pad) * k, (tile_y + 6) * k), label, fill=ink, font=name_font, anchor="la")
+            draw.text(((label_w + tile_x + pad) * k, (tile_y + tile_h - 5) * k), note, fill=ink, font=note_font, anchor="ld")
+    return _png(image)
+
+
 def _top(counts: dict[str, int], other: str, limit: int = 6) -> list[tuple[str, int]]:
     ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold()))
     if len(ranked) > limit:
@@ -566,8 +719,10 @@ def charts(data: dict, language: str = "de") -> list[dict]:
     text = TEXT[language]
     result = []
     current = data["overall"].get("current") or {}
+    undated = int(data.get("trend", {}).get("undated") or 0)
+    notes = {text["chart_months"]: text["undated_note"].format(count=undated)} if undated else {}
     for title, png in (
-        (text["chart_months"], bar_chart_png(data.get("trend", {}).get("months") or [])),
+        (text["chart_months"], bar_chart_png(data.get("trend", {}).get("months") or [], muted_first=bool(undated))),
         (text["chart_outcomes"], outcome_chart_png([(text["outcomes"][key], current.get(key, 0))
                                                      for key in ("open", "rejected", "interview", "offer", "withdrawn")])),
         (text["chart_weeks"], bar_chart_png(data.get("trend", {}).get("weeks") or []) if len(data.get("trend", {}).get("weeks") or []) > 1 else None),
@@ -581,7 +736,7 @@ def charts(data: dict, language: str = "de") -> list[dict]:
 
             with Image.open(io.BytesIO(png)) as image:
                 width, height = image.size
-            result.append({"title": title, "png": png, "width": width / CHART_SCALE, "height": height / CHART_SCALE})
+            result.append({"title": title, "png": png, "width": width / CHART_SCALE, "height": height / CHART_SCALE, "note": notes.get(title, "")})
     return result
 
 
@@ -631,7 +786,22 @@ def build_content(data: dict, options: dict) -> dict:
                       "legend": [(kind, text[f"legend_{kind}"]) for kind in MARKS if any(item.get("mark") == kind for item in rows)]}
             if rows else None,
         })
-    content["sections"].sort(key=lambda section: list(sections).index(section["key"]))  # in the order chosen
+    skills = data.get("skills") or {}
+    if "skills" in sections and skills.get("groups"):
+        jobs = skills.get("job_count", 0)
+        png = heatmap_png(skills["groups"], jobs, language)
+        if png:
+            from PIL import Image
+
+            with Image.open(io.BytesIO(png)) as image:
+                width, height = image.size
+            content["sections"].append({"key": "skills", "heading": text["skills"], "table": None,
+                                        "paragraphs": [text["skills_intro"].format(jobs=jobs, scope=text["skills_scopes"].get(skills.get("scope"), "")), text["skills_howto"]],
+                                        "charts": [{"title": text["skills_chart"].format(jobs=jobs), "png": png,
+                                                    "width": width / CHART_SCALE, "height": height / CHART_SCALE}]})
+    order = list(sections)  # the lead sections always open the report, in their order; the rest in the order chosen
+    content["sections"].sort(key=lambda section: (LEAD.index(section["key"]), 0) if section["key"] in LEAD
+                             else (len(LEAD), order.index(section["key"])))
     notes = [line for line in str(options.get("note") or "").splitlines()]
     if any(line.strip() for line in notes):
         content["sections"].append({"key": "note", "heading": text["note"], "paragraphs": notes, "table": None})
@@ -728,6 +898,8 @@ def to_docx(content: dict) -> bytes:
             images.append(chart["png"])
             body.append(_docx_paragraph(chart["title"], bold=True, size=10, color="52606D", after=40))
             body.append(_docx_image(f"rIdImage{len(images)}", len(images), chart["width"], chart["height"]))
+            if chart.get("note"):
+                body.append(_docx_paragraph(chart["note"], size=8, color="52606D"))
         if section.get("table"):
             body.append(_docx_table(section["table"]))
     if content.get("date_note"):
@@ -954,6 +1126,8 @@ def to_pdf(content: dict) -> bytes:
             pages.figures(section["figures"])
         for chart in section.get("charts") or []:
             pages.image(chart["png"], chart["width"], chart["height"], chart["title"])
+            if chart.get("note"):
+                pages.paragraph(chart["note"], 8, gray=0.4, after=12)
         if section.get("table"):
             pages.table(section["table"])
         else:
