@@ -202,7 +202,11 @@ class AgencyReportTests(unittest.TestCase):
         # sections new to these settings join in their place, after the move
         self.assertEqual(agency.section_order({"sections": ["overall", "summary", "applications"],
                                                "known_sections": ["overall", "summary", "applications"]}),
-                         ["figures", "charts", "overall", "summary", "interviews", "applications", "rejections", "skills"])
+                         ["figures", "charts", "overall", "summary", "interviews", "skills", "applications", "rejections"])
+        # a gap heatmap saved last moves up, right above the applications of the period
+        self.assertEqual(agency.section_order({"sections": ["overall", "summary", "interviews", "applications", "rejections", "skills"],
+                                               "known_sections": list(agency.SECTIONS)}),
+                         ["overall", "summary", "interviews", "skills", "applications", "rejections"])
         self.assertEqual(agency.section_order({}), list(agency.SECTIONS))
 
     def test_interviews_recorded_on_the_card_count_every_round(self):
