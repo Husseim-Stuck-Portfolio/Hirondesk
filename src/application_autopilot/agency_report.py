@@ -77,6 +77,16 @@ TEXT = {
         "skills_evidence": "im Lebenslauf belegt", "skills_gap": "nicht im Lebenslauf (Lücke)", "skills_darker": "kräftiger = in mehr Anzeigen gefragt",
         "skills_scopes": {"Reviewed and later": " (nur Stellen ab der Prüfung)", "Shortlist and later": " (nur Stellen ab der Shortlist)"},
         "skills_share": "{share} % der Anzeigen", "skills_required": "{count}× Pflicht", "skills_more": "+ {count} weitere",
+        "skills_cover": "Die Anzeigen fragen nach {total} Fähigkeiten aus dem Katalog. Der Lebenslauf belegt {shown} davon, {gaps} noch nicht.",
+        "skills_top_shown": "Am häufigsten gefragt und im Lebenslauf belegt: {items}.",
+        "skills_top_gaps": "Am häufigsten gefragt, aber noch nicht im Lebenslauf: {items}.",
+        "skills_item": "{skill} ({share} %)",
+        "skills_learning": "Gezielte Weiterbildung zu gefragten Fähigkeiten: {items}.",
+        "skills_learning_total": " Erfasste Lernzeit insgesamt: {time}",
+        "skills_stages": {"Learning": "wird gelernt", "Practicing": "wird geübt", "Ready to demonstrate": "bereit für den Nachweis"},
+        "skills_hours": "{h} Std. {m:02d} Min.", "skills_minutes": "{m} Min.",
+        "skills_method": "Grundlage: Die Fachbegriffe in Titel und Beschreibung der gespeicherten Stellenanzeigen, jede Anzeige einmal gezählt "
+                         "und mit den Fähigkeiten im Lebenslauf abgeglichen. Die Prozentzahl sagt, in welchem Anteil der Anzeigen eine Fähigkeit vorkommt.",
     },
     "en": {
         "title": "Job search activity report",
@@ -129,6 +139,16 @@ TEXT = {
         "skills_evidence": "shown in the CV", "skills_gap": "not in the CV (gap)", "skills_darker": "stronger = asked for in more postings",
         "skills_scopes": {"Reviewed and later": " (only roles reviewed or later)", "Shortlist and later": " (only roles shortlisted or later)"},
         "skills_share": "{share} % of postings", "skills_required": "{count}× required", "skills_more": "+ {count} more",
+        "skills_cover": "The postings ask for {total} skills from the catalogue. The CV shows {shown} of them, {gaps} not yet.",
+        "skills_top_shown": "Asked for most often and shown in the CV: {items}.",
+        "skills_top_gaps": "Asked for most often but not yet in the CV: {items}.",
+        "skills_item": "{skill} ({share} %)",
+        "skills_learning": "Targeted training in skills in demand: {items}.",
+        "skills_learning_total": " Study time recorded in total: {time}",
+        "skills_stages": {"Learning": "learning", "Practicing": "practising", "Ready to demonstrate": "ready to demonstrate"},
+        "skills_hours": "{h} h {m:02d} min", "skills_minutes": "{m} min",
+        "skills_method": "Basis: the skill terms in the title and description of the saved job postings, each posting counted once "
+                         "and compared with the skills in the CV. The percentage is the share of postings that name a skill.",
     },
 }
 COLUMNS = ("date", "company", "title", "location", "channel", "result", "link")
@@ -618,6 +638,40 @@ def _heat_fill(colour: tuple[int, int, int], share: float) -> tuple[tuple[int, i
     return tuple(round(255 * (1 - alpha) + part * alpha) for part in colour), alpha > 0.55
 
 
+def _study_time(minutes: int, text: dict) -> str:
+    return text["skills_hours"].format(h=minutes // 60, m=minutes % 60) if minutes >= 60 else text["skills_minutes"].format(m=minutes)
+
+
+def skill_context(skills: dict, language: str = "de", top: int = 5) -> list[str]:
+    """Plain sentences that put the gap heatmap in context: how many skills the CV covers, the ones asked for most
+    (shown and missing), and the training under way (from the Skill intelligence learning lab)."""
+    text = TEXT[language]
+    rows = [row for group in (skills.get("groups") or {}).values() for row in group]
+    total = int(skills.get("job_count") or 0) or 1
+    rows.sort(key=lambda row: (-row["postings"], row["skill"].casefold()))
+    shown = [row for row in rows if row.get("has_cv_evidence")]
+    gaps = [row for row in rows if not row.get("has_cv_evidence")]
+    item = lambda row: text["skills_item"].format(skill=row["skill"], share=round(100 * row["postings"] / total))  # noqa: E731
+    result = [text["skills_cover"].format(total=len(rows), shown=len(shown), gaps=len(gaps))]
+    if shown:
+        result.append(text["skills_top_shown"].format(items=", ".join(item(row) for row in shown[:top])))
+    if gaps:
+        result.append(text["skills_top_gaps"].format(items=", ".join(item(row) for row in gaps[:top])))
+    learning = [entry for entry in skills.get("learning") or [] if entry.get("stage") in text["skills_stages"] or entry.get("minutes")]
+    if learning:
+        parts = []
+        for entry in learning:
+            details = [text["skills_stages"].get(str(entry.get("stage") or ""), "")] + ([_study_time(int(entry["minutes"]), text)] if entry.get("minutes") else [])
+            details = [part for part in details if part]
+            parts.append(f"{entry['skill']} ({', '.join(details)})" if details else str(entry["skill"]))
+        sentence = text["skills_learning"].format(items="; ".join(parts))
+        minutes = sum(int(entry.get("minutes") or 0) for entry in learning)
+        if minutes:
+            sentence += text["skills_learning_total"].format(time=_study_time(minutes, text))
+        result.append(sentence if sentence.endswith(".") else sentence + ".")  # "Min." already ends the sentence
+    return result
+
+
 def heatmap_png(groups: dict[str, list[dict]], job_count: int, language: str = "de", width: int = 640) -> bytes | None:
     """The gap heatmap as a picture: one row of tiles per area. Green tiles: the CV shows the skill; red dashed: it does not.
     groups: {area: [{"skill", "postings", "has_cv_evidence", "required_mentions"}]}, most-asked first."""
@@ -797,9 +851,12 @@ def build_content(data: dict, options: dict) -> dict:
             with Image.open(io.BytesIO(png)) as image:
                 width, height = image.size
             content["sections"].append({"key": "skills", "heading": text["skills"], "table": None,
-                                        "paragraphs": [text["skills_intro"].format(jobs=jobs, scope=text["skills_scopes"].get(skills.get("scope"), "")), text["skills_howto"]],
+                                        # the question and what the map shows first, then the map, then how to read it and its basis
+                                        "paragraphs": [text["skills_intro"].format(jobs=jobs, scope=text["skills_scopes"].get(skills.get("scope"), "")),
+                                                       *skill_context(skills, language)],
                                         "charts": [{"title": text["skills_chart"].format(jobs=jobs), "png": png,
-                                                    "width": width / CHART_SCALE, "height": height / CHART_SCALE}]})
+                                                    "width": width / CHART_SCALE, "height": height / CHART_SCALE,
+                                                    "note": f"{text['skills_howto']} {text['skills_method']}"}]})
     order = list(sections)  # the lead sections always open the report, in their order; the rest in the order chosen
     content["sections"].sort(key=lambda section: (LEAD.index(section["key"]), 0) if section["key"] in LEAD
                              else (len(LEAD), order.index(section["key"])))
