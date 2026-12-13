@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import re
-import sys
-import platform
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -96,7 +94,9 @@ def browser_support_status() -> dict[str, str | bool]:
                 }
     except Exception:
         pass
-    if sys.platform == "darwin" and platform.mac_ver()[0].startswith("13."):
+    from application_autopilot.autopilot_chrome import bundled_browser_unsupported
+
+    if bundled_browser_unsupported():
         return {
             "available": False,
             "label": "Browser-assisted applications unavailable on macOS 13",

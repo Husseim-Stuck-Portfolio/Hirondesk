@@ -13,6 +13,7 @@ Notable project changes are recorded here. Each version is published as a GitHub
 - **Fixed** sharing questions with the community stopping with "A selected question is blank or too short": blank or too-short questions are no longer offered for sharing, and any that slip into a selection are left out.
 - **Fixed** the report's summary of the period showing more rejections than the overall total: a role saved twice, or rejected without a recorded application, no longer counts in the period either.
 - **Fixed** Job overview counting roles saved for later in its figures: Positions in view, Active and Rejected leave them out, and a new Saved for later figure shows how many there are.
+- **Fixed** browser-assisted applications on macOS 13, where Playwright cannot install its Chromium: the installer now says to install Google Chrome, which Hirondesk then uses, and when Chrome is missing the app no longer suggests the built-in test browser that cannot run there (#3).
 
 ## 0.2.4 — 2026-12-09
 
