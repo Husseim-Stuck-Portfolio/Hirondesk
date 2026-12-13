@@ -155,13 +155,23 @@ class AgencyReportTests(unittest.TestCase):
         self.assertIn("Time to a reply (weeks)", titles)
         self.assertEqual(agency.SECTIONS[:4], ("figures", "charts", "overall", "summary"))  # key figures and charts first
 
-    def test_saved_section_order_moves_key_figures_and_charts_to_the_top_once(self):
+    def test_key_figures_and_charts_always_open_the_report(self):
         old = ["overall", "summary", "applications", "rejections", "interviews", "figures", "charts"]
         saved = {"sections": old, "known_sections": list(agency.SECTIONS)}
         self.assertEqual(agency.section_order(saved), ["figures", "charts", "overall", "summary", "applications", "rejections", "interviews"])
-        # a section removed stays removed; the remembered order is kept once on layout 2
+        # a section removed stays removed; key figures and charts stay on top even in newer saved settings
         self.assertEqual(agency.section_order({**saved, "sections": ["overall", "charts", "applications"]}), ["charts", "overall", "applications"])
-        self.assertEqual(agency.section_order({**saved, "layout": agency.LAYOUT}), old)
+        self.assertEqual(agency.section_order({**saved, "layout": agency.LAYOUT})[:2], ["figures", "charts"])
+        # and the report puts them first whatever order it is given, in PDF and Word alike
+        data = agency.activity(self.jobs, [], [agency.last_days(30, TODAY)], language="de")
+        content = agency.build_content(data, {"language": "de", "sections": old})
+        self.assertEqual([section["key"] for section in content["sections"]][:4], ["figures", "charts", "overall", "summary"])
+        pdf_text = agency.to_pdf(content)
+        self.assertLess(pdf_text.index(b"(Kennzahlen)"), pdf_text.index(b"(Gesamt\xfcbersicht seit Beginn der Suche)"))
+        with zipfile.ZipFile(io.BytesIO(agency.to_docx(content))) as archive:
+            document = archive.read("word/document.xml").decode()
+        self.assertLess(document.index(">Kennzahlen<"), document.index(">Verlauf und Ergebnisse<"))
+        self.assertLess(document.index(">Verlauf und Ergebnisse<"), document.index("Gesamtübersicht seit Beginn der Suche"))
         # sections new to these settings join in their place, after the move
         self.assertEqual(agency.section_order({"sections": ["overall", "summary", "applications"],
                                                "known_sections": ["overall", "summary", "applications"]}),
