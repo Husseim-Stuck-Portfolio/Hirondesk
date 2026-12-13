@@ -2039,6 +2039,23 @@ def _interview_rounds() -> dict[int, list[dict]]:
     return {int(key): value.get("interviews", []) for key, value in _role_marks.load_marks().items() if value.get("interviews")}
 
 
+@st.cache_data(show_spinner=False, max_entries=8)
+def _skill_heatmap_cached(jobs: list[dict], candidate_skills: list[str], custom_skills: list[dict]) -> dict:
+    from application_autopilot.skill_intelligence import analyze_skill_demand, heatmap_groups
+
+    analysis = analyze_skill_demand(jobs, candidate_skills, custom_skills)
+    return {"groups": heatmap_groups(analysis["skills"]), "job_count": analysis["job_count"]}
+
+
+def skill_heatmap_data(ctx, jobs: list[dict]) -> dict:
+    """The Skill intelligence gap heatmap of all saved roles, for the report: {"groups", "job_count"}."""
+    from application_autopilot.web_common import _load_skill_learning
+
+    evidence = evidence_for(ctx)
+    candidate_skills = evidence.get("skills", []) if evidence.get("available") else []
+    return _skill_heatmap_cached(jobs, candidate_skills, _load_skill_learning()["custom_skills"])
+
+
 def interview_activity(jobs: list[dict]) -> dict:
     from application_autopilot import agency_report as agency
 
@@ -2181,7 +2198,8 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
         title = st.text_input("Report title", value=saved.get("title") or agency.TEXT[language]["title"], key=f"agency_title_{language}")
         section_labels = {"overall": "Overall picture (all applications so far)", "figures": "Key figures (rates, per week, ghosted, days to a reply)",
                           "charts": "Charts (per month, outcomes, per week, sources, time to a reply)", "summary": "Summary of the period",
-                          "applications": "Applications", "rejections": "Rejections", "interviews": "Interviews"}
+                          "applications": "Applications", "rejections": "Rejections", "interviews": "Interviews",
+                          "skills": "Gap heatmap (skills the postings ask for, with CV evidence), with how to read it"}
         known = saved.get("known_sections") or ["overall", "summary", "applications", "rejections", "interviews"]
         chosen = saved.get("sections", agency.SECTIONS)
         if list(chosen) == ["overall", "figures", "charts", "summary", "applications", "rejections", "interviews"]:
@@ -2202,6 +2220,8 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
 
     channels, events = _report_sources()
     data = agency.activity(jobs, events, ranges, channels=channels, language=language, rounds=_interview_rounds())
+    if "skills" in sections:
+        data["skills"] = skill_heatmap_data(ctx, jobs)
     overall = data["overall"]
     ui.stat_row([
         ("Applications (all time)", overall["applications"], f"{overall['companies']} employer(s)", "📨", "blue"),

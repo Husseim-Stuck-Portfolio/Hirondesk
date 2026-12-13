@@ -8,6 +8,7 @@ Notable project changes are recorded here. Each version is published as a GitHub
 - **Added** CSV export in Reports & salary: a short table of just the positions and their key facts, every saved role with all fields, and every application. The report's own table of positions can also be downloaded as CSV.
 - **Added** a dated history of status changes, so reports show when a rejection or interview happened.
 - **Added** the number of interviews you had, set on every role card (🎤 Interview) or typed straight into the 🎤 Interviews had column of the Job overview list. Every interview round now counts in Reports & salary and in the report, with a chart of interviews per month on the page and in the report.
+- **Added** the gap heatmap from Skill intelligence to the report, with a short note on how to read it: each tile is a skill the saved postings ask for, green when your CV shows it, red and dashed when it does not, and stronger colours for skills more postings ask for.
 
 ## 0.2.4 — 2026-12-09
 

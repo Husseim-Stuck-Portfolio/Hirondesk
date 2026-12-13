@@ -201,6 +201,30 @@ class AgencyReportTests(unittest.TestCase):
             self.assertEqual([row["status"] for row in db.list_status_events(connection)], ["interview", "rejected"])
             connection.close()
 
+    def test_gap_heatmap_section_with_explanation(self):
+        from application_autopilot.skill_intelligence import heatmap_groups
+
+        rows = [{"skill": "SQL", "category": "Data", "postings": 6, "has_cv_evidence": True, "required_mentions": 2},
+                {"skill": "Power BI", "category": "Data", "postings": 9, "has_cv_evidence": False, "required_mentions": 0},
+                {"skill": "Rust", "category": "Engineering", "postings": 0, "has_cv_evidence": False, "required_mentions": 0}]
+        groups = heatmap_groups(rows)
+        self.assertEqual([row["skill"] for row in groups["Data"]], ["Power BI", "SQL"])  # most-asked first
+        self.assertNotIn("Engineering", groups)  # skills no posting asks for are left out
+        data = agency.activity(self.jobs, [], [agency.last_days(30, TODAY)], language="en")
+        data["skills"] = {"groups": groups, "job_count": 12}
+        content = agency.build_content(data, {"language": "en", "sections": ["overall", "skills"]})
+        section = next(section for section in content["sections"] if section["key"] == "skills")
+        self.assertIn("12 job postings", section["paragraphs"][0])
+        self.assertIn("How to read it", section["paragraphs"][1])
+        self.assertTrue(section["charts"][0]["png"].startswith(b"\x89PNG"))
+        self.assertIn(b"/Im1", agency.to_pdf(content))
+        with zipfile.ZipFile(io.BytesIO(agency.to_docx(content))) as archive:
+            self.assertIn("word/media/chart1.png", archive.namelist())
+        # left out when the section is not chosen or no posting names a catalogued skill
+        self.assertFalse(any(s["key"] == "skills" for s in agency.build_content(data, {"language": "en", "sections": ["overall"]})["sections"]))
+        data["skills"] = {"groups": {}, "job_count": 12}
+        self.assertFalse(any(s["key"] == "skills" for s in agency.build_content(data, {"language": "en", "sections": ["skills"]})["sections"]))
+
 
 if __name__ == "__main__":
     unittest.main()

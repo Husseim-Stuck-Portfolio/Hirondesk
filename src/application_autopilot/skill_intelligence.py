@@ -180,3 +180,14 @@ def analyze_skill_demand(
         "jobs_title_only": max(0, len(jobs) - jobs_with_descriptions),
         "definitions_count": len(definitions),
     }
+
+
+def heatmap_groups(skill_rows: list[dict]) -> dict[str, list[dict]]:
+    """The gap heatmap's rows: skills found in at least one posting, by area, most-asked first."""
+    groups: dict[str, list[dict]] = {}
+    for row in skill_rows:
+        if row["postings"]:
+            groups.setdefault(row["category"], []).append(row)
+    for group_rows in groups.values():
+        group_rows.sort(key=lambda row: (-row["postings"], row["skill"].casefold()))
+    return groups

@@ -11,7 +11,7 @@ import streamlit as st
 
 from application_autopilot import ui_theme as ui
 from application_autopilot.matching import load_candidate_evidence
-from application_autopilot.skill_intelligence import SKILL_ALIASES, SKILL_GROUPS, analyze_skill_demand
+from application_autopilot.skill_intelligence import SKILL_ALIASES, SKILL_GROUPS, analyze_skill_demand, heatmap_groups
 from application_autopilot.web_common import (
     PROJECT_ROOT,
     STATUS_LABELS,
@@ -124,12 +124,7 @@ def _skill_intelligence_tab(jobs: list[dict]) -> None:
 
     st.markdown("### Gap heatmap")
     st.markdown('<div class="autopilot-section-note">Every catalogued skill found in these postings, grouped by area. Colour shows CV evidence, intensity shows how many postings ask for it. Dashed cells are your highest-leverage learning targets.</div>', unsafe_allow_html=True)
-    heat_groups: dict[str, list[dict]] = {}
-    for row in skill_rows:
-        if row["postings"]:
-            heat_groups.setdefault(row["category"], []).append(row)
-    for group_rows in heat_groups.values():
-        group_rows.sort(key=lambda row: (-row["postings"], row["skill"].casefold()))
+    heat_groups = heatmap_groups(skill_rows)
     with st.container(border=True):
         st.markdown(ui.heatmap_html(heat_groups, analysis["job_count"]), unsafe_allow_html=True)
     if gap_rows:
