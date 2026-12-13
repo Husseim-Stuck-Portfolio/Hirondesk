@@ -153,8 +153,8 @@ TEXT = {
 }
 COLUMNS = ("date", "company", "title", "location", "channel", "result", "link")
 DEFAULT_COLUMNS = ("date", "company", "title", "location", "channel", "result")
-SECTIONS = ("figures", "charts", "overall", "summary", "interviews", "applications", "rejections", "skills")
-LEAD = ("figures", "charts", "overall", "summary", "interviews")  # always open the report, in this order, when chosen
+SECTIONS = ("figures", "charts", "overall", "summary", "interviews", "skills", "applications", "rejections")
+LEAD = ("figures", "charts", "overall", "summary", "interviews", "skills")  # always open the report, in this order, when chosen
 LAYOUT = 2
 MARKS = ("recent", "rejected", "ghosted")
 MARK_FILLS = {"recent": "D6E6FA", "rejected": "F8D9D9"}  # light blue, light red; ghosted rows get a ghost
@@ -166,8 +166,8 @@ def section_order(saved: dict) -> list[str]:
     """The sections to preselect from the saved report settings, in order.
 
     Sections added in a later version join in their place. Key figures, charts, the overall picture, the
-    summary of the period and the interviews always come first, in that order (the report puts them there
-    whatever the order); the other sections keep the order chosen."""
+    summary of the period, the interviews and the gap heatmap always come first, in that order (the report puts
+    them there whatever the order); the other sections keep the order chosen."""
     known = saved.get("known_sections") or ["overall", "summary", "applications", "rejections", "interviews"]
     chosen = [item for item in saved.get("sections", SECTIONS) if item in SECTIONS]
     new = [item for item in SECTIONS if item not in known and item not in chosen]
