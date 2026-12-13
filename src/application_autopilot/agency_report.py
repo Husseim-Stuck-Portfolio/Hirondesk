@@ -52,6 +52,9 @@ TEXT = {
         "f_applications": "Bewerbungen gesamt", "f_period": "Bewerbungen im Zeitraum", "f_companies": "Arbeitgeber",
         "f_per_week": "Bewerbungen pro Woche", "f_response": "Rückmeldequote", "f_interview": "Gesprächsquote",
         "f_since": "seit {start}", "f_response_note": "Absage, Gespräch oder Angebot", "f_interview_note": "inkl. Telefoninterviews",
+        "undated_bar": "ohne Datum",
+        "undated_note": "„ohne Datum“: {count} Bewerbungen, die nachträglich erfasst wurden; ihr Versanddatum ist nicht überliefert. "
+                        "Sie zählen in allen Summen mit.",
         "chart_months": "Bewerbungen pro Monat (gesamte Suche)", "chart_outcomes": "Stand aller Bewerbungen",
         "chart_weeks": "Bewerbungen im Zeitraum pro Woche", "week": "KW",
         "f_ghosted": "Ohne Rückmeldung", "f_ghosted_note": "seit über 30 Tagen", "f_reply_days": "Tage bis zur Rückmeldung",
@@ -101,6 +104,9 @@ TEXT = {
         "f_applications": "Applications in total", "f_period": "Applications in the period", "f_companies": "Employers",
         "f_per_week": "Applications per week", "f_response": "Response rate", "f_interview": "Interview rate",
         "f_since": "since {start}", "f_response_note": "rejection, interview or offer", "f_interview_note": "incl. phone screenings",
+        "undated_bar": "no date",
+        "undated_note": "\"no date\": {count} applications recorded afterwards, whose sending date was not kept. "
+                        "They count in every total.",
         "chart_months": "Applications per month (whole search)", "chart_outcomes": "Where all applications stand",
         "chart_weeks": "Applications in the period per week", "week": "Wk",
         "f_ghosted": "Ghosted", "f_ghosted_note": "no reply for over 30 days", "f_reply_days": "Days to a reply",
@@ -127,8 +133,8 @@ TEXT = {
 }
 COLUMNS = ("date", "company", "title", "location", "channel", "result", "link")
 DEFAULT_COLUMNS = ("date", "company", "title", "location", "channel", "result")
-SECTIONS = ("figures", "charts", "overall", "summary", "applications", "rejections", "interviews", "skills")
-STATS_FIRST = ("figures", "charts")  # key figures and charts always open the report
+SECTIONS = ("figures", "charts", "overall", "summary", "interviews", "applications", "rejections", "skills")
+LEAD = ("figures", "charts", "overall", "summary", "interviews")  # always open the report, in this order, when chosen
 LAYOUT = 2
 MARKS = ("recent", "rejected", "ghosted")
 MARK_FILLS = {"recent": "D6E6FA", "rejected": "F8D9D9"}  # light blue, light red; ghosted rows get a ghost
@@ -139,14 +145,15 @@ COLUMN_WEIGHTS = {"date": 1.45, "company": 2.0, "title": 2.6, "location": 1.2, "
 def section_order(saved: dict) -> list[str]:
     """The sections to preselect from the saved report settings, in order.
 
-    Sections added in a later version join in their place. Key figures and charts always come first
-    (the report puts them there whatever the order); the other sections keep the order chosen."""
+    Sections added in a later version join in their place. Key figures, charts, the overall picture, the
+    summary of the period and the interviews always come first, in that order (the report puts them there
+    whatever the order); the other sections keep the order chosen."""
     known = saved.get("known_sections") or ["overall", "summary", "applications", "rejections", "interviews"]
     chosen = [item for item in saved.get("sections", SECTIONS) if item in SECTIONS]
     new = [item for item in SECTIONS if item not in known and item not in chosen]
     if new:  # new sections join in their place
         chosen = [item for item in SECTIONS if item in chosen or item in new]
-    chosen = [item for item in STATS_FIRST if item in chosen] + [item for item in chosen if item not in STATS_FIRST]
+    chosen = [item for item in LEAD if item in chosen] + [item for item in chosen if item not in LEAD]
     return chosen
 
 # ---------------------------------------------------------------- CSV exports
@@ -163,6 +170,14 @@ def _csv_bytes(header: list[str], rows: list[list], delimiter: str) -> bytes:
     writer.writerow(header)
     writer.writerows(rows)
     return buffer.getvalue().encode("utf-8-sig")  # BOM so Excel reads umlauts correctly
+
+
+UNDATED_MARKER = "date unknown"  # in an application's notes: the day stored is when it was recorded, not when it was sent
+
+
+def is_undated(item: dict) -> bool:
+    """True for an application whose real date is not known (marked "Date unknown" in its notes)."""
+    return UNDATED_MARKER in str(item.get("notes") or "").casefold()
 
 
 def unique_applications(jobs: list[dict]) -> list[dict]:
@@ -197,7 +212,7 @@ def unique_applications(jobs: list[dict]) -> list[dict]:
             if any(not seen or not location or seen == location for seen in locations):
                 continue  # the same application, recorded twice
             locations.append(location)
-            result.append({"job": job, "day": day, "item": item})
+            result.append({"job": job, "day": day, "item": item, "undated": is_undated(item)})
     result.sort(key=lambda entry: (entry["day"], int(entry["job"].get("id") or 0)))
     return result
 
@@ -354,6 +369,13 @@ def activity(jobs: list[dict], events: list[dict], ranges: list[tuple[date, date
 
     applications, rejections, interviews = [], [], []
     applied = _application_days(jobs)
+    dated: dict[int, list[date]] = {}
+    undated = 0
+    for entry in unique_applications(jobs):
+        if entry["undated"]:
+            undated += 1
+        else:
+            dated.setdefault(int(entry["job"].get("id") or 0), []).append(entry["day"])
     totals = {"applications": sum(len(days) for days in applied.values()), "rejections": 0, "interviews": 0, "offers": 0, "open": 0,
               "withdrawn": 0, "responded": 0, "roles": 0, "current": {}, "companies": set(), "first": None,
               "ghosted": 0, "reply_days": [], "sources": {}, "interviews_held": 0, "interview_dates": []}
@@ -410,7 +432,7 @@ def activity(jobs: list[dict], events: list[dict], ranges: list[tuple[date, date
     totals["companies"] = len(totals["companies"] - {""})
     span = (min(start for start, _end in ranges), max(end for _start, end in ranges)) if ranges else None
     return {"applications": applications, "rejections": rejections, "interviews": interviews, "overall": totals,
-            "trend": {**_trend(applied, ranges, language), "interviews": _months(totals["interview_dates"], language, applied)}, "span": span}
+            "trend": {**_trend(dated, ranges, language, undated=undated), "interviews": _months(totals["interview_dates"], language, applied)}, "span": span}
 
 
 def _months(days: list[date], language: str, applied: dict[int, list[date]] | None = None) -> list[tuple[str, int]]:
@@ -430,8 +452,9 @@ def _months(days: list[date], language: str, applied: dict[int, list[date]] | No
     return result
 
 
-def _trend(applied: dict[int, list[date]], ranges: list[tuple[date, date]], language: str) -> dict:
-    """Counts for the charts: applications per month over the whole search, and per week in the period."""
+def _trend(applied: dict[int, list[date]], ranges: list[tuple[date, date]], language: str, *, undated: int = 0) -> dict:
+    """Counts for the charts: applications per month over the whole search, and per week in the period.
+    ``undated`` applications (real date not known) get their own first bar in the months chart, never a month."""
     text = TEXT[language]
     days = sorted(day for values in applied.values() for day in values)
     months: list[tuple[str, int]] = []
@@ -444,6 +467,8 @@ def _trend(applied: dict[int, list[date]], ranges: list[tuple[date, date]], lang
         while (year, month) <= (last.year, last.month):
             months.append((f"{text['months'][month - 1][:3]} {str(year)[2:]}", counts.get((year, month), 0)))
             year, month = (year, month + 1) if month < 12 else (year + 1, 1)
+    if undated:
+        months.insert(0, (text["undated_bar"], undated))
     weeks: list[tuple[str, int]] = []
     if ranges:
         start, end = min(start for start, _end in ranges), max(end for _start, end in ranges)
@@ -453,7 +478,7 @@ def _trend(applied: dict[int, list[date]], ranges: list[tuple[date, date]], lang
             count = sum(1 for day in days if monday <= day <= sunday and _within(day, ranges))
             weeks.append((f"{text['week']} {monday.isocalendar()[1]}", count))
             monday += timedelta(days=7)
-    return {"months": months, "weeks": weeks}
+    return {"months": months, "weeks": weeks, "undated": undated}
 
 
 def figures(data: dict, options: dict | None = None) -> list[tuple[str, str, str]]:
@@ -488,6 +513,7 @@ def figures(data: dict, options: dict | None = None) -> list[tuple[str, str, str
 
 # ---------------------------------------------------------------- charts (PNG, drawn with Pillow, which Streamlit installs)
 CHART_BLUE, CHART_TEXT, CHART_MUTED, CHART_GRID = (37, 125, 224), (25, 25, 25), (102, 102, 102), (226, 230, 234)
+CHART_UNDATED = (160, 168, 176)  # the "no date" bar: applications whose real date is not known
 CHART_SCALE = 2  # drawn at twice the size so it stays sharp in print
 
 
@@ -516,7 +542,7 @@ def _png(image) -> bytes:
     return buffer.getvalue()
 
 
-def bar_chart_png(values: list[tuple[str, int]], width: int = 640, height: int = 180) -> bytes | None:
+def bar_chart_png(values: list[tuple[str, int]], width: int = 640, height: int = 180, *, muted_first: bool = False) -> bytes | None:
     """Vertical bars, one hue, value labels on top (every bar when there are few, else the highest only)."""
     try:
         from PIL import Image, ImageDraw
@@ -541,8 +567,9 @@ def bar_chart_png(values: list[tuple[str, int]], width: int = 640, height: int =
         bar_h = plot_h * count / peak
         if count:
             y0 = height * k - bottom - bar_h
-            draw.rounded_rectangle([x, y0, x + bar, height * k - bottom], radius=min(4 * k, bar / 2, bar_h / 2), fill=CHART_BLUE)
-            draw.rectangle([x, height * k - bottom - min(bar_h, 4 * k), x + bar, height * k - bottom], fill=CHART_BLUE)  # flat at the baseline
+            fill = CHART_UNDATED if muted_first and index == 0 else CHART_BLUE
+            draw.rounded_rectangle([x, y0, x + bar, height * k - bottom], radius=min(4 * k, bar / 2, bar_h / 2), fill=fill)
+            draw.rectangle([x, height * k - bottom - min(bar_h, 4 * k), x + bar, height * k - bottom], fill=fill)  # flat at the baseline
         if show_all or count == peak:
             text = str(count)
             draw.text((x + bar / 2, height * k - bottom - bar_h - 3 * k), text, fill=CHART_TEXT, font=value_font, anchor="md")
@@ -692,8 +719,10 @@ def charts(data: dict, language: str = "de") -> list[dict]:
     text = TEXT[language]
     result = []
     current = data["overall"].get("current") or {}
+    undated = int(data.get("trend", {}).get("undated") or 0)
+    notes = {text["chart_months"]: text["undated_note"].format(count=undated)} if undated else {}
     for title, png in (
-        (text["chart_months"], bar_chart_png(data.get("trend", {}).get("months") or [])),
+        (text["chart_months"], bar_chart_png(data.get("trend", {}).get("months") or [], muted_first=bool(undated))),
         (text["chart_outcomes"], outcome_chart_png([(text["outcomes"][key], current.get(key, 0))
                                                      for key in ("open", "rejected", "interview", "offer", "withdrawn")])),
         (text["chart_weeks"], bar_chart_png(data.get("trend", {}).get("weeks") or []) if len(data.get("trend", {}).get("weeks") or []) > 1 else None),
@@ -707,7 +736,7 @@ def charts(data: dict, language: str = "de") -> list[dict]:
 
             with Image.open(io.BytesIO(png)) as image:
                 width, height = image.size
-            result.append({"title": title, "png": png, "width": width / CHART_SCALE, "height": height / CHART_SCALE})
+            result.append({"title": title, "png": png, "width": width / CHART_SCALE, "height": height / CHART_SCALE, "note": notes.get(title, "")})
     return result
 
 
@@ -770,8 +799,9 @@ def build_content(data: dict, options: dict) -> dict:
                                         "paragraphs": [text["skills_intro"].format(jobs=jobs, scope=text["skills_scopes"].get(skills.get("scope"), "")), text["skills_howto"]],
                                         "charts": [{"title": text["skills_chart"].format(jobs=jobs), "png": png,
                                                     "width": width / CHART_SCALE, "height": height / CHART_SCALE}]})
-    order = list(sections)  # key figures and charts always open the report; the rest in the order chosen
-    content["sections"].sort(key=lambda section: (section["key"] not in STATS_FIRST, order.index(section["key"])))
+    order = list(sections)  # the lead sections always open the report, in their order; the rest in the order chosen
+    content["sections"].sort(key=lambda section: (LEAD.index(section["key"]), 0) if section["key"] in LEAD
+                             else (len(LEAD), order.index(section["key"])))
     notes = [line for line in str(options.get("note") or "").splitlines()]
     if any(line.strip() for line in notes):
         content["sections"].append({"key": "note", "heading": text["note"], "paragraphs": notes, "table": None})
@@ -868,6 +898,8 @@ def to_docx(content: dict) -> bytes:
             images.append(chart["png"])
             body.append(_docx_paragraph(chart["title"], bold=True, size=10, color="52606D", after=40))
             body.append(_docx_image(f"rIdImage{len(images)}", len(images), chart["width"], chart["height"]))
+            if chart.get("note"):
+                body.append(_docx_paragraph(chart["note"], size=8, color="52606D"))
         if section.get("table"):
             body.append(_docx_table(section["table"]))
     if content.get("date_note"):
@@ -1094,6 +1126,8 @@ def to_pdf(content: dict) -> bytes:
             pages.figures(section["figures"])
         for chart in section.get("charts") or []:
             pages.image(chart["png"], chart["width"], chart["height"], chart["title"])
+            if chart.get("note"):
+                pages.paragraph(chart["note"], 8, gray=0.4, after=12)
         if section.get("table"):
             pages.table(section["table"])
         else:

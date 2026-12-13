@@ -2270,6 +2270,8 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
             for chart in drawn:
                 st.markdown(f"**{chart['title']}**")
                 st.image(chart["png"], width="stretch")
+                if chart.get("note"):
+                    st.caption(chart["note"])
     to_save = {"language": language, "name": options["name"], "customer_number": options["customer_number"], "office": options["office"],
                "title": options["title"] if options["title"] != agency.TEXT[language]["title"] else "", "sections": sections,
                "columns": options["columns"], "note": note, "signature": signature, "days": st.session_state.get("agency_days", saved.get("days", 30)),
