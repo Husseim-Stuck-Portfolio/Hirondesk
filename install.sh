@@ -56,6 +56,9 @@ else
     echo
     echo "Warning: Playwright could not install its Chromium browser on this system."
     echo "The dashboard works, but browser-assisted applications will not until this is resolved."
+    if [[ "$(uname)" == "Darwin" ]] && [[ "$(sw_vers -productVersion 2>/dev/null)" == 13.* ]]; then
+      echo "On macOS 13 this is expected: install Google Chrome and Hirondesk uses it for applications instead."
+    fi
     echo
   fi
   echo "$FINGERPRINT" > "$STAMP"

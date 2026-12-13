@@ -32,6 +32,18 @@ JOB_OVERVIEW_CLUSTERS = (
 )
 
 
+def overview_figures(visible: list[dict], parked: set[int]) -> dict[str, int]:
+    """The figures at the top of Job overview. Roles saved for later are not counted, only shown on their own."""
+    counted = [job for job in visible if int(job.get("id") or 0) not in parked]
+    return {
+        "positions": len(counted),
+        "active": sum(job.get("status") not in {"rejected", "not_interested", "closed"} for job in counted),
+        "rejected": sum(job.get("status") == "rejected" for job in counted),
+        "saved_for_later": len(visible) - len(counted),
+        "rx_failed": sum(((job.get("integrations") or {}).get("rxresume") or {}).get("state") == "failed" for job in counted),
+    }
+
+
 def _job_overview_tab(jobs: list[dict]) -> None:
     _page_hero(
         "Every position · one table",
@@ -47,18 +59,17 @@ def _job_overview_tab(jobs: list[dict]) -> None:
         job for job in jobs
         if not query or query in " ".join(str(job.get(field) or "") for field in ("company", "title", "location")).casefold()
     ]
-    active_count = sum(job.get("status") not in {"rejected", "not_interested", "closed"} for job in visible)
-    rejected_count = sum(job.get("status") == "rejected" for job in visible)
-    rx_failed = sum(((job.get("integrations") or {}).get("rxresume") or {}).get("state") == "failed" for job in visible)
-    metrics = st.columns(4)
-    metrics[0].metric("Positions in view", len(visible))
-    metrics[1].metric("Active", active_count)
-    metrics[2].metric("Rejected", rejected_count)
-    metrics[3].metric("RxResume updates to retry", rx_failed)
+    parked_overview = saved_for_later.parked_ids()
+    figures = overview_figures(visible, parked_overview)
+    metrics = st.columns(5)
+    metrics[0].metric("Positions in view", figures["positions"], help="Roles saved for later are not counted here; they have their own figure.")
+    metrics[1].metric("Active", figures["active"])
+    metrics[2].metric("Rejected", figures["rejected"])
+    metrics[3].metric("Saved for later", figures["saved_for_later"])
+    metrics[4].metric("RxResume updates to retry", figures["rx_failed"])
     st.caption("The cluster tabs below are just views of the same inventory. Your pipeline stage and application history are kept on each row.")
     st.caption("Color key: ⭐🟧 starred (always on top) · 🟩 applied in the last 2 months · 🟥 applied 2 to <6 months ago · 🟨 possible duplicate · 🟦 in your pipeline and not yet applied. Stars come first, then recent application colors, then duplicate highlighting.")
 
-    parked_overview = saved_for_later.parked_ids()
     marks = role_marks.load_marks()
     held_by_job = {int(key): role_marks.held_interviews(value.get("interviews", [])) for key, value in marks.items()}
     recent_rx = recent_rxresume_imports()

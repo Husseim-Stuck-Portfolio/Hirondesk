@@ -11,6 +11,9 @@ Notable project changes are recorded here. Each version is published as a GitHub
 - **Added** the gap heatmap from Skill intelligence to the report, with a short note on how to read it: each tile is a skill the saved postings ask for, green when your CV shows it, red and dashed when it does not, and stronger colours for skills more postings ask for. Choose whether it uses the roles picked on the Skill intelligence page (all, reviewed and later, or shortlist and later; now remembered) or all saved roles.
 - **Fixed** starting an application for a role whose CV and letter you approved straight from Discover: approving them now shortlists the role and marks it ready, instead of failing with "Move this role to Shortlist or Prepare". A role approved earlier, or set to "Saved in RxResume" by a Reactive Resume sync, is shortlisted when its application starts.
 - **Fixed** sharing questions with the community stopping with "A selected question is blank or too short": blank or too-short questions are no longer offered for sharing, and any that slip into a selection are left out.
+- **Fixed** the report's summary of the period showing more rejections than the overall total: a role saved twice, or rejected without a recorded application, no longer counts in the period either.
+- **Fixed** Job overview counting roles saved for later in its figures: Positions in view, Active and Rejected leave them out, and a new Saved for later figure shows how many there are.
+- **Fixed** browser-assisted applications on macOS 13, where Playwright cannot install its Chromium: the installer now says to install Google Chrome, which Hirondesk then uses, and when Chrome is missing the app no longer suggests the built-in test browser that cannot run there (#3).
 
 ## 0.2.4 — 2026-12-09
 
