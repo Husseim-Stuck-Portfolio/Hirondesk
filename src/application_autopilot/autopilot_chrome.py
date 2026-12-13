@@ -14,6 +14,7 @@ new tab. The window stays open between applications.
 from __future__ import annotations
 
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -40,6 +41,11 @@ _LAUNCHED: list = []  # keeps the Popen handles; Chrome is meant to outlive each
 
 class AutopilotChromeError(RuntimeError):
     pass
+
+
+def bundled_browser_unsupported() -> bool:
+    """True on macOS 13, where Playwright no longer provides its Chromium: Google Chrome is the only browser there."""
+    return sys.platform == "darwin" and platform.mac_ver()[0].startswith("13.")
 
 
 def profile_dir(data_dir: str | Path) -> Path:
@@ -102,6 +108,12 @@ def ensure_running(data_dir: str | Path, start_url: str = "", timeout: float = 2
         return endpoint
     executable = chrome_executable()
     if not executable:
+        if bundled_browser_unsupported():
+            raise AutopilotChromeError(
+                "Google Chrome was not found. On macOS 13 browser-assisted applications need Google Chrome: install it "
+                "(or set APPLICATION_AUTOPILOT_CHROME to its program path), then restart Hirondesk. "
+                "Job search, tracking and document preparation work without it."
+            )
         raise AutopilotChromeError(
             "Google Chrome was not found. Install it, or set APPLICATION_AUTOPILOT_CHROME to its program path, "
             "or switch 'Browser for applications' to the built-in test browser in Apply now → Website handling."
