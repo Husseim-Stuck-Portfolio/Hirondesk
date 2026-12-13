@@ -2158,7 +2158,7 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
     from application_autopilot.private_store import load_json, save_json
 
     st.markdown("#### Report your job search to the Agentur für Arbeit")
-    st.caption("A proof of your own efforts (Nachweis der Eigenbemühungen): it starts with the overall picture of all your applications, "
+    st.caption("A proof of your own efforts (Nachweis der Eigenbemühungen): it starts with key figures and charts, then the overall picture of all your applications, "
                "then lists the applications, rejections and interviews of the period you choose. Review and adjust everything, then "
                "download it as PDF or Word. Nothing is sent: you hand in or upload the file yourself.")
     data_dir = database_path().parent
@@ -2210,13 +2210,7 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
                           "charts": "Charts (per month, outcomes, per week, sources, time to a reply)", "summary": "Summary of the period",
                           "applications": "Applications", "rejections": "Rejections", "interviews": "Interviews",
                           "skills": "Gap heatmap (skills the postings ask for, with CV evidence), with how to read it"}
-        known = saved.get("known_sections") or ["overall", "summary", "applications", "rejections", "interviews"]
-        chosen = saved.get("sections", agency.SECTIONS)
-        if list(chosen) == ["overall", "figures", "charts", "summary", "applications", "rejections", "interviews"]:
-            chosen = list(agency.SECTIONS)  # the earlier default order: figures and charts now follow the summary
-        new = [item for item in agency.SECTIONS if item not in known and item not in chosen]
-        default_sections = ([item for item in agency.SECTIONS if item in chosen or item in new] if new  # new sections join in their place
-                            else [item for item in chosen if item in agency.SECTIONS])
+        default_sections = agency.section_order(saved)
         sections = st.multiselect("Sections, in this order", list(agency.SECTIONS), default=default_sections,
                                   format_func=section_labels.get, key="agency_sections",
                                   help="Sections you add later appear here by default; remove any you do not want.")
@@ -2279,7 +2273,7 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
     to_save = {"language": language, "name": options["name"], "customer_number": options["customer_number"], "office": options["office"],
                "title": options["title"] if options["title"] != agency.TEXT[language]["title"] else "", "sections": sections,
                "columns": options["columns"], "note": note, "signature": signature, "days": st.session_state.get("agency_days", saved.get("days", 30)),
-               "known_sections": list(agency.SECTIONS), "skills_scope": skills_scope}
+               "known_sections": list(agency.SECTIONS), "skills_scope": skills_scope, "layout": agency.LAYOUT}
     if to_save != {key: saved.get(key) for key in to_save}:
         save_json(AGENCY_SETTINGS, to_save, data_dir)  # remembered for the next report
     stamp = date.today().isoformat()

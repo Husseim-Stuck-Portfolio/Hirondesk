@@ -1,8 +1,8 @@
 """Exports from Reports & salary: CSV files of every record, and an activity report
 for the Agentur für Arbeit / Jobcenter (proof of your own job search efforts).
 
-The report starts with the overall picture (all applications so far), then the
-chosen period: applications, rejections and interviews. It is written as PDF or
+The report starts with key figures and charts, then the overall picture (all
+applications so far) and the chosen period: applications, rejections and interviews. It is written as PDF or
 Word (.docx) without any extra library, so it works on every installation.
 Nothing is sent anywhere: the files are only downloaded.
 """
@@ -127,12 +127,28 @@ TEXT = {
 }
 COLUMNS = ("date", "company", "title", "location", "channel", "result", "link")
 DEFAULT_COLUMNS = ("date", "company", "title", "location", "channel", "result")
-SECTIONS = ("overall", "summary", "figures", "charts", "applications", "rejections", "interviews", "skills")
+SECTIONS = ("figures", "charts", "overall", "summary", "applications", "rejections", "interviews", "skills")
+STATS_FIRST = ("figures", "charts")  # key figures and charts open the report (layout 2)
+LAYOUT = 2
 MARKS = ("recent", "rejected", "ghosted")
 MARK_FILLS = {"recent": "D6E6FA", "rejected": "F8D9D9"}  # light blue, light red; ghosted rows get a ghost
 GHOST = "\U0001F47B"
 COLUMN_WEIGHTS = {"date": 1.45, "company": 2.0, "title": 2.6, "location": 1.2, "channel": 1.6, "result": 1.8, "link": 2.6}
 
+
+def section_order(saved: dict) -> list[str]:
+    """The sections to preselect from the saved report settings, in order.
+
+    Sections added in a later version join in their place. Settings from before layout 2 get the key
+    figures and charts moved to the top once; after that, the order chosen is kept as it is."""
+    known = saved.get("known_sections") or ["overall", "summary", "applications", "rejections", "interviews"]
+    chosen = [item for item in saved.get("sections", SECTIONS) if item in SECTIONS]
+    new = [item for item in SECTIONS if item not in known and item not in chosen]
+    if new:  # new sections join in their place
+        chosen = [item for item in SECTIONS if item in chosen or item in new]
+    if int(saved.get("layout") or 1) < LAYOUT:
+        chosen = [item for item in STATS_FIRST if item in chosen] + [item for item in chosen if item not in STATS_FIRST]
+    return chosen
 
 # ---------------------------------------------------------------- CSV exports
 CSV_FIELDS = (

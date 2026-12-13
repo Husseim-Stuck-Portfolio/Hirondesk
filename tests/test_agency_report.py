@@ -153,7 +153,20 @@ class AgencyReportTests(unittest.TestCase):
         titles = [chart["title"] for chart in agency.charts(data, "en")]
         self.assertIn("Applications by source", titles)
         self.assertIn("Time to a reply (weeks)", titles)
-        self.assertEqual(agency.SECTIONS[:4], ("overall", "summary", "figures", "charts"))  # stats follow the summary
+        self.assertEqual(agency.SECTIONS[:4], ("figures", "charts", "overall", "summary"))  # key figures and charts first
+
+    def test_saved_section_order_moves_key_figures_and_charts_to_the_top_once(self):
+        old = ["overall", "summary", "applications", "rejections", "interviews", "figures", "charts"]
+        saved = {"sections": old, "known_sections": list(agency.SECTIONS)}
+        self.assertEqual(agency.section_order(saved), ["figures", "charts", "overall", "summary", "applications", "rejections", "interviews"])
+        # a section removed stays removed; the remembered order is kept once on layout 2
+        self.assertEqual(agency.section_order({**saved, "sections": ["overall", "charts", "applications"]}), ["charts", "overall", "applications"])
+        self.assertEqual(agency.section_order({**saved, "layout": agency.LAYOUT}), old)
+        # sections new to these settings join in their place, after the move
+        self.assertEqual(agency.section_order({"sections": ["overall", "summary", "applications"],
+                                               "known_sections": ["overall", "summary", "applications"]}),
+                         ["figures", "charts", "overall", "summary", "applications", "rejections", "interviews", "skills"])
+        self.assertEqual(agency.section_order({}), list(agency.SECTIONS))
 
     def test_interviews_recorded_on_the_card_count_every_round(self):
         def on(days):
