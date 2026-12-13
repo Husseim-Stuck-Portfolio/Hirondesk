@@ -127,8 +127,8 @@ TEXT = {
 }
 COLUMNS = ("date", "company", "title", "location", "channel", "result", "link")
 DEFAULT_COLUMNS = ("date", "company", "title", "location", "channel", "result")
-SECTIONS = ("figures", "charts", "overall", "summary", "applications", "rejections", "interviews", "skills")
-STATS_FIRST = ("figures", "charts")  # key figures and charts always open the report
+SECTIONS = ("figures", "charts", "overall", "summary", "interviews", "applications", "rejections", "skills")
+LEAD = ("figures", "charts", "overall", "summary", "interviews")  # always open the report, in this order, when chosen
 LAYOUT = 2
 MARKS = ("recent", "rejected", "ghosted")
 MARK_FILLS = {"recent": "D6E6FA", "rejected": "F8D9D9"}  # light blue, light red; ghosted rows get a ghost
@@ -139,14 +139,15 @@ COLUMN_WEIGHTS = {"date": 1.45, "company": 2.0, "title": 2.6, "location": 1.2, "
 def section_order(saved: dict) -> list[str]:
     """The sections to preselect from the saved report settings, in order.
 
-    Sections added in a later version join in their place. Key figures and charts always come first
-    (the report puts them there whatever the order); the other sections keep the order chosen."""
+    Sections added in a later version join in their place. Key figures, charts, the overall picture, the
+    summary of the period and the interviews always come first, in that order (the report puts them there
+    whatever the order); the other sections keep the order chosen."""
     known = saved.get("known_sections") or ["overall", "summary", "applications", "rejections", "interviews"]
     chosen = [item for item in saved.get("sections", SECTIONS) if item in SECTIONS]
     new = [item for item in SECTIONS if item not in known and item not in chosen]
     if new:  # new sections join in their place
         chosen = [item for item in SECTIONS if item in chosen or item in new]
-    chosen = [item for item in STATS_FIRST if item in chosen] + [item for item in chosen if item not in STATS_FIRST]
+    chosen = [item for item in LEAD if item in chosen] + [item for item in chosen if item not in LEAD]
     return chosen
 
 # ---------------------------------------------------------------- CSV exports
@@ -770,8 +771,9 @@ def build_content(data: dict, options: dict) -> dict:
                                         "paragraphs": [text["skills_intro"].format(jobs=jobs, scope=text["skills_scopes"].get(skills.get("scope"), "")), text["skills_howto"]],
                                         "charts": [{"title": text["skills_chart"].format(jobs=jobs), "png": png,
                                                     "width": width / CHART_SCALE, "height": height / CHART_SCALE}]})
-    order = list(sections)  # key figures and charts always open the report; the rest in the order chosen
-    content["sections"].sort(key=lambda section: (section["key"] not in STATS_FIRST, order.index(section["key"])))
+    order = list(sections)  # the lead sections always open the report, in their order; the rest in the order chosen
+    content["sections"].sort(key=lambda section: (LEAD.index(section["key"]), 0) if section["key"] in LEAD
+                             else (len(LEAD), order.index(section["key"])))
     notes = [line for line in str(options.get("note") or "").splitlines()]
     if any(line.strip() for line in notes):
         content["sections"].append({"key": "note", "heading": text["note"], "paragraphs": notes, "table": None})
