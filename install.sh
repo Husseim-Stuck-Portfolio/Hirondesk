@@ -40,8 +40,9 @@ if [[ ! -x .venv/bin/python ]]; then "$PYTHON_BIN" -m venv .venv; fi
 # Dependencies are reinstalled only when pyproject.toml changed since the last successful install,
 # so most updates take seconds. The fingerprint lives in .venv: a new environment installs everything.
 STAMP=".venv/.hirondesk-dependencies"
-FINGERPRINT="$(.venv/bin/python -c 'import hashlib; print(hashlib.sha256(open("pyproject.toml", "rb").read()).hexdigest())')"
-if [[ "$UPDATE" == "1" && -f "$STAMP" && "$(cat "$STAMP")" == "$FINGERPRINT" ]]; then
+# Everything in pyproject.toml but the version: a release that only bumps the version reinstalls nothing.
+FINGERPRINT="$(.venv/bin/python src/application_autopilot/dependency_fingerprint.py pyproject.toml || true)"  # empty on error: reinstall
+if [[ "$UPDATE" == "1" && -n "$FINGERPRINT" && -f "$STAMP" && "$(cat "$STAMP")" == "$FINGERPRINT" ]]; then
   echo "Dependencies unchanged."
 else
   .venv/bin/python -m pip install --upgrade pip
@@ -55,6 +56,9 @@ else
     echo
     echo "Warning: Playwright could not install its Chromium browser on this system."
     echo "The dashboard works, but browser-assisted applications will not until this is resolved."
+    if [[ "$(uname)" == "Darwin" ]] && [[ "$(sw_vers -productVersion 2>/dev/null)" == 13.* ]]; then
+      echo "On macOS 13 this is expected: install Google Chrome and Hirondesk uses it for applications instead."
+    fi
     echo
   fi
   echo "$FINGERPRINT" > "$STAMP"
@@ -72,7 +76,29 @@ cd "$(dirname "$0")" || exit 1
 exec ./run.sh
 LAUNCHER_EOF
   chmod +x "$LAUNCHER"
-  echo "Hirondesk is installed. Start it by double-clicking Hirondesk.command in this folder, or with ./run.sh"
+
+  # Hirondesk.app: the same, with the swallow icon and no Terminal window (see resources/macos/Hirondesk.applescript).
+  # Compiled on this Mac, so it is not quarantined; signed ad hoc again after the icon is added.
+  APP="$ROOT/Hirondesk.app"
+  if command -v osacompile >/dev/null 2>&1; then
+    rm -rf "$APP"
+    if osacompile -s -o "$APP" "$ROOT/src/application_autopilot/resources/macos/Hirondesk.applescript" >/dev/null 2>&1; then
+      cp "$ROOT/src/application_autopilot/resources/brand/hirondesk.icns" "$APP/Contents/Resources/applet.icns"
+      /usr/bin/plutil -replace CFBundleName -string "Hirondesk" "$APP/Contents/Info.plist" 2>/dev/null || true
+      /usr/bin/plutil -replace CFBundleIdentifier -string "org.hirondesk.launcher" "$APP/Contents/Info.plist" 2>/dev/null || true
+      /usr/bin/codesign --force --sign - "$APP" >/dev/null 2>&1 || true
+      touch "$APP"  # Finder shows the new icon
+    else
+      rm -rf "$APP"
+    fi
+  fi
+  if [[ -d "$APP" ]]; then
+    SHORTCUT_TARGET="$APP"
+    [[ "$UPDATE" == "1" ]] || echo "Hirondesk is installed. Start it by double-clicking Hirondesk (the swallow) in this folder, or with ./run.sh"
+  else
+    SHORTCUT_TARGET="$LAUNCHER"
+    [[ "$UPDATE" == "1" ]] || echo "Hirondesk is installed. Start it by double-clicking Hirondesk.command in this folder, or with ./run.sh"
+  fi
 
   # Optional Desktop shortcut: only with the user's consent, and only when someone can answer.
   if [[ -t 0 && "$UPDATE" == "0" ]]; then
@@ -85,14 +111,39 @@ LAUNCHER_EOF
         if osascript \
           -e 'on run argv' \
           -e 'tell application "Finder" to make alias file to (POSIX file (item 1 of argv)) at (path to desktop folder) with properties {name:"Hirondesk"}' \
-          -e 'end run' "$LAUNCHER" >/dev/null; then
+          -e 'end run' "$SHORTCUT_TARGET" >/dev/null; then
           echo "Shortcut added to your Desktop."
         else
-          echo "Could not create the Desktop shortcut. You can drag Hirondesk.command to the Desktop with Command+Option held instead."
+          echo "Could not create the Desktop shortcut. You can drag $(basename "$SHORTCUT_TARGET") to the Desktop with Command+Option held instead."
         fi
       fi
     fi
   fi
 else
-  echo "Hirondesk is installed. Start it with ./run.sh"
+  [[ "$UPDATE" == "1" ]] || echo "Hirondesk is installed. Start it with ./run.sh"
+  # Optional applications menu entry (Linux desktops): only with the user's consent.
+  MENU_FILE="${XDG_DATA_HOME:-$HOME/.local/share}/applications/hirondesk.desktop"
+  if [[ -t 0 && "$UPDATE" == "0" && "$(uname)" == "Linux" && ! -e "$MENU_FILE" ]]; then
+    case "$ROOT" in
+      *[\\\"\$\`]*) ;;  # characters a .desktop file cannot hold safely: skip
+      *)
+        read -r -p "Add Hirondesk to your applications menu? [y/N] " ADD_MENU || ADD_MENU=""
+        if [[ "$ADD_MENU" =~ ^[Yy]$ ]]; then
+          mkdir -p "$(dirname "$MENU_FILE")"
+          cat > "$MENU_FILE" <<MENU_EOF
+[Desktop Entry]
+Type=Application
+Name=Hirondesk
+Comment=Free job search assistant that runs on your computer
+Exec="$ROOT/run.sh"
+Path=$ROOT
+Icon=$ROOT/src/application_autopilot/resources/brand/hirondesk-icon-256.png
+Terminal=true
+Categories=Office;
+MENU_EOF
+          echo "Hirondesk added to your applications menu."
+        fi
+        ;;
+    esac
+  fi
 fi

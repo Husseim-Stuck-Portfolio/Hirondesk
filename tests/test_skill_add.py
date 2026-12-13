@@ -18,8 +18,8 @@ class SkillAddTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.env = mock.patch.dict(os.environ, {"APPLICATION_AUTOPILOT_DATA_DIR": self.directory.name})
         self.env.start()
-        from application_autopilot import web
-        self.web = web
+        from application_autopilot.views import skills
+        self.web = skills
 
     def tearDown(self):
         self.env.stop()

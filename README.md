@@ -77,19 +77,21 @@ The bundled place index is `data/places.json`. It is derived from GeoNames under
 
 ## Run
 
-macOS: double-click `Hirondesk.command` in this folder (created by the installer, which can also add a Desktop shortcut), or run:
+macOS: double-click **Hirondesk** (the swallow app) in this folder. The installer creates it and can also add a Desktop shortcut. It runs Hirondesk without a Terminal window: the swallow stays in the Dock while Hirondesk runs, and quitting it from the Dock stops Hirondesk. Its messages go to `.application-autopilot/hirondesk.log`. If the Hirondesk folder is in Documents or on the Desktop, macOS asks once whether Hirondesk may access that folder: answer OK. `Hirondesk.command` does the same in a Terminal window, or run:
 
     ./run.sh
 
-Windows:
+Windows (the installer can add a Desktop shortcut with the swallow icon):
 
     .\run.ps1
+
+Linux: `./run.sh`; the installer can add Hirondesk to your applications menu.
 
 The dashboard opens locally. Launching it again while it runs reopens the same page instead of starting a second copy. To stop it, use **Quit** at the bottom of the sidebar (or press Control+C in its terminal window); closing the browser tab alone leaves it running. For command-line help, activate the environment and run hirondesk --help. The original application-autopilot command remains as a compatibility alias.
 
 ### New versions
 
-A copy installed from a release (its folder is on a release tag such as `v0.2.0`) can check GitHub once a day for a newer release. The dashboard asks once before turning this on; the request contains nothing about you. When a new version is out, a banner shows it with the notes of every release you missed. **Update** opens a terminal window that stops the dashboard, switches the folder to the new release, reinstalls dependencies only if they changed, and starts Hirondesk again. Your data in `.application-autopilot` is not touched. If a step fails, the previous version is restored and the window shows why; files you changed by hand block the update instead of being overwritten. Change the setting in **Sources & settings → Updates**, or press **Check for updates** at the bottom of the sidebar at any time. Development copies (on `main` or a branch) never check; update them with `git pull`.
+A copy installed from a release (its folder is on a release tag such as `v0.2.0`) can check GitHub once a day for a newer release. The dashboard asks once before turning this on; the request contains nothing about you. When a new version is out, a banner shows it with the notes of every release you missed. **Update** opens a terminal window that stops the dashboard, switches the folder to the new release, reinstalls dependencies only if they changed, and starts Hirondesk again in that window; keep it open while you use Hirondesk. Meanwhile the page shows "Updating Hirondesk…" and reloads by itself when the new version is ready. Your data in `.application-autopilot` is not touched. Hirondesk files you changed by hand are copied to `.application-autopilot/changed-by-hand/` before the new release replaces them. If a step fails, the previous version (with your changes) is restored and the window shows why. Change the setting in **Sources & settings → Updates**, or press **Check for updates** at the bottom of the sidebar at any time. Development copies (on `main` or a branch) never check; update them with `git pull`.
 
 ## Accounts and what is optional
 
