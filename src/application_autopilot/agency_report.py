@@ -66,12 +66,13 @@ TEXT = {
         "last_days": "Letzte {days} Tage ({start} bis {end})",
         "range": "{start} bis {end}",
         "skills": "Gap-Heatmap: gefragte Fähigkeiten und Lebenslauf",
-        "skills_intro": "Welche Fähigkeiten verlangen die {jobs} in Hirondesk gespeicherten Stellenanzeigen, und welche davon belegt der Lebenslauf?",
+        "skills_intro": "Welche Fähigkeiten verlangen die {jobs} in Hirondesk gespeicherten Stellenanzeigen{scope}, und welche davon belegt der Lebenslauf?",
         "skills_howto": "So lesen Sie die Karte: Jede Kachel ist eine Fähigkeit, nach Bereich gruppiert. Grün heißt, der Lebenslauf nennt sie; "
                         "rot gestrichelt heißt, die Anzeigen verlangen sie, der Lebenslauf aber nicht (eine Nachweislücke, nicht unbedingt fehlendes Können). "
                         "Je kräftiger die Farbe, desto mehr Anzeigen fragen danach. Kräftig rote Kacheln sind die lohnendsten Ziele für eine Weiterbildung.",
         "skills_chart": "Fähigkeiten in {jobs} Stellenanzeigen",
         "skills_evidence": "im Lebenslauf belegt", "skills_gap": "nicht im Lebenslauf (Lücke)", "skills_darker": "kräftiger = in mehr Anzeigen gefragt",
+        "skills_scopes": {"Reviewed and later": " (nur Stellen ab der Prüfung)", "Shortlist and later": " (nur Stellen ab der Shortlist)"},
         "skills_share": "{share} % der Anzeigen", "skills_required": "{count}× Pflicht", "skills_more": "+ {count} weitere",
     },
     "en": {
@@ -114,12 +115,13 @@ TEXT = {
         "last_days": "Last {days} days ({start} to {end})",
         "range": "{start} to {end}",
         "skills": "Gap heatmap: skills in demand and your CV",
-        "skills_intro": "Which skills the {jobs} job postings saved in Hirondesk ask for, and which of them the CV shows.",
+        "skills_intro": "Which skills the {jobs} job postings saved in Hirondesk{scope} ask for, and which of them the CV shows.",
         "skills_howto": "How to read it: each tile is one skill, grouped by area. Green means the CV mentions it; red with a dashed border "
                         "means the postings ask for it but the CV does not (a gap in evidence, not necessarily a missing skill). "
                         "The stronger the colour, the more postings ask for it. Strong red tiles are the most worthwhile targets for training.",
         "skills_chart": "Skills in {jobs} job postings",
         "skills_evidence": "shown in the CV", "skills_gap": "not in the CV (gap)", "skills_darker": "stronger = asked for in more postings",
+        "skills_scopes": {"Reviewed and later": " (only roles reviewed or later)", "Shortlist and later": " (only roles shortlisted or later)"},
         "skills_share": "{share} % of postings", "skills_required": "{count}× required", "skills_more": "+ {count} more",
     },
 }
@@ -750,7 +752,7 @@ def build_content(data: dict, options: dict) -> dict:
             with Image.open(io.BytesIO(png)) as image:
                 width, height = image.size
             content["sections"].append({"key": "skills", "heading": text["skills"], "table": None,
-                                        "paragraphs": [text["skills_intro"].format(jobs=jobs), text["skills_howto"]],
+                                        "paragraphs": [text["skills_intro"].format(jobs=jobs, scope=text["skills_scopes"].get(skills.get("scope"), "")), text["skills_howto"]],
                                         "charts": [{"title": text["skills_chart"].format(jobs=jobs), "png": png,
                                                     "width": width / CHART_SCALE, "height": height / CHART_SCALE}]})
     content["sections"].sort(key=lambda section: list(sections).index(section["key"]))  # in the order chosen

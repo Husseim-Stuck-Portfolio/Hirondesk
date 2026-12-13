@@ -220,10 +220,23 @@ class AgencyReportTests(unittest.TestCase):
         self.assertIn(b"/Im1", agency.to_pdf(content))
         with zipfile.ZipFile(io.BytesIO(agency.to_docx(content))) as archive:
             self.assertIn("word/media/chart1.png", archive.namelist())
+        data["skills"] = {"groups": groups, "job_count": 5, "scope": "Shortlist and later"}
+        scoped = agency.build_content(data, {"language": "en", "sections": ["skills"]})["sections"][0]
+        self.assertIn("5 job postings saved in Hirondesk (only roles shortlisted or later)", scoped["paragraphs"][0])
         # left out when the section is not chosen or no posting names a catalogued skill
         self.assertFalse(any(s["key"] == "skills" for s in agency.build_content(data, {"language": "en", "sections": ["overall"]})["sections"]))
         data["skills"] = {"groups": {}, "job_count": 12}
         self.assertFalse(any(s["key"] == "skills" for s in agency.build_content(data, {"language": "en", "sections": ["skills"]})["sections"]))
+
+    def test_heatmap_postings_follow_the_chosen_scope(self):
+        from application_autopilot.skill_intelligence import SCOPES, jobs_in_scope
+
+        roles = [{"id": 1, "status": "discovered"}, {"id": 2, "status": "reviewing"}, {"id": 3, "status": "shortlisted"},
+                 {"id": 4, "status": "submitted_verified"}]
+        self.assertEqual(SCOPES[0], "All saved roles")
+        self.assertEqual([r["id"] for r in jobs_in_scope(roles, "All saved roles")], [1, 2, 3, 4])
+        self.assertEqual([r["id"] for r in jobs_in_scope(roles, "Reviewed and later")], [2, 3, 4])
+        self.assertEqual([r["id"] for r in jobs_in_scope(roles, "Shortlist and later")], [3, 4])
 
 
 if __name__ == "__main__":

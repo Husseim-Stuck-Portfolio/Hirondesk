@@ -11,11 +11,13 @@ import streamlit as st
 
 from application_autopilot import ui_theme as ui
 from application_autopilot.matching import load_candidate_evidence
-from application_autopilot.skill_intelligence import SKILL_ALIASES, SKILL_GROUPS, analyze_skill_demand, heatmap_groups
+from application_autopilot.skill_intelligence import SKILL_ALIASES, SKILL_GROUPS, SCOPES, analyze_skill_demand, heatmap_groups, jobs_in_scope
 from application_autopilot.web_common import (
     PROJECT_ROOT,
     STATUS_LABELS,
+    _load_local_settings,
     _load_skill_learning,
+    _save_local_settings,
     _page_hero,
     _skill_learning_path,
     _stable_widget_key,
@@ -48,18 +50,21 @@ def _skill_intelligence_tab(jobs: list[dict]) -> None:
     candidate_skills = evidence.get("skills", []) if evidence.get("available") else []
     learning = _load_skill_learning()
 
+    if "skill_demand_scope" not in st.session_state:
+        saved_scope = _load_local_settings().get("skill_demand_scope")
+        st.session_state["skill_demand_scope"] = saved_scope if saved_scope in SCOPES else SCOPES[0]
     scope = st.radio(
         "Postings to compare",
-        ["All saved roles", "Reviewed and later", "Shortlist and later"],
+        list(SCOPES),
         horizontal=True,
         key="skill_demand_scope",
+        help="Remembered, and used by the gap heatmap in the Agentur für Arbeit report when you choose so there.",
     )
-    if scope == "Reviewed and later":
-        selected_jobs = [job for job in jobs if job.get("status") in {"reviewing", "shortlisted", "preparing", "ready_for_review", "submitted_verified", "submission_unknown"}]
-    elif scope == "Shortlist and later":
-        selected_jobs = [job for job in jobs if job.get("status") in {"shortlisted", "preparing", "ready_for_review", "submitted_verified", "submission_unknown"}]
-    else:
-        selected_jobs = jobs
+    settings = _load_local_settings()
+    if settings.get("skill_demand_scope", SCOPES[0]) != scope:
+        settings["skill_demand_scope"] = scope
+        _save_local_settings(settings)
+    selected_jobs = jobs_in_scope(jobs, scope)
 
     analysis = _cached_skill_demand(selected_jobs, candidate_skills, learning["custom_skills"])
     skill_rows = analysis["skills"]

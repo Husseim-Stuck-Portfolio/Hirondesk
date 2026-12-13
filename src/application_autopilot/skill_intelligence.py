@@ -191,3 +191,16 @@ def heatmap_groups(skill_rows: list[dict]) -> dict[str, list[dict]]:
     for group_rows in groups.values():
         group_rows.sort(key=lambda row: (-row["postings"], row["skill"].casefold()))
     return groups
+
+
+SCOPE_STATUSES = {
+    "Reviewed and later": {"reviewing", "shortlisted", "preparing", "ready_for_review", "submitted_verified", "submission_unknown"},
+    "Shortlist and later": {"shortlisted", "preparing", "ready_for_review", "submitted_verified", "submission_unknown"},
+}
+SCOPES = ("All saved roles", *SCOPE_STATUSES)
+
+
+def jobs_in_scope(jobs: list[dict], scope: str) -> list[dict]:
+    """The postings to compare: all saved roles, or only those at a later stage."""
+    statuses = SCOPE_STATUSES.get(scope)
+    return jobs if statuses is None else [job for job in jobs if job.get("status") in statuses]
