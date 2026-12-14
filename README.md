@@ -49,7 +49,7 @@ Hirondesk does not invent candidate facts, solve CAPTCHAs, enter passwords or on
 
 ## Install
 
-Python 3.11 or newer is required.
+Python 3.11 or newer is required. On macOS, Hirondesk needs macOS 12 (Monterey) or later: some of the libraries it uses are not available for older versions, and the installer stops with a message on those.
 
 **Simplest:** open the [latest release](https://github.com/Husseim-Stuck-Portfolio/Hirondesk/releases/latest), download **Source code (zip)**, unzip it where you want Hirondesk to live, then run the installer from that folder: `./install.sh` in the macOS or Linux Terminal, or `.\install.ps1` in Windows PowerShell. The **Update** button installs later versions in the same folder.
 

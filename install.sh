@@ -8,6 +8,15 @@ case "${1:-}" in
 esac
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
+# macOS 12 or later: older versions get no prebuilt pyarrow (needed by Streamlit), and building it fails.
+if [[ "$(uname)" == "Darwin" ]]; then
+  MACOS_VERSION="$(sw_vers -productVersion 2>/dev/null || echo 0)"
+  if [[ "${MACOS_VERSION%%.*}" =~ ^[0-9]+$ ]] && (( ${MACOS_VERSION%%.*} < 12 )); then
+    echo "Hirondesk needs macOS 12 (Monterey) or later; this Mac has macOS $MACOS_VERSION."
+    echo "Some of the libraries it uses are not available for older versions, so the installation would fail."
+    exit 1
+  fi
+fi
 PYTHON_BIN=""
 if [[ -x .venv/bin/python ]] && .venv/bin/python -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
   PYTHON_BIN="$ROOT/.venv/bin/python"
