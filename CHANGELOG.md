@@ -4,6 +4,7 @@ Notable project changes are recorded here. Each version is published as a GitHub
 
 ## Unreleased
 
+- **Changed** the installer stops right away on macOS older than 12, with a clear message, instead of failing after a long download and build.
 - **Added** a report for the Agentur für Arbeit in Reports & salary: key figures (response and interview rate, applications per week, applications without a reply for over 30 days, typical days to a reply) and charts (applications per month, where all applications stand, applications per week, applications by source, time to a reply) first, then the overall applications and the summary of the period, then the interviews, applications and rejections of the last N days, chosen months or a date range. Each application counts once, even when it was recorded twice or the role was saved twice. Language, details, sections, columns and notes can be customised, every row can be reviewed and edited, and the report downloads as PDF or Word. In the list of applications, those of the last 30 days and rejected ones each have their own shade, and those with no reply for over 30 days carry a small ghost.
 - **Added** CSV export in Reports & salary: a short table of just the positions and their key facts, every saved role with all fields, and every application. The report's own table of positions can also be downloaded as CSV.
 - **Added** a dated history of status changes, so reports show when a rejection or interview happened.
