@@ -21,14 +21,15 @@ Hirondesk is a free, local workspace for your job search: discover roles, keep a
   - **A local model such as Ollama**: free, and the text never leaves your computer. Results are usually less polished.
   - Or no AI at all: everything else still works.
 - **Reactive Resume** (optional): a free, open-source CV builder with an application tracker you can use on your phone. With a free account, the changes you make on your phone sync into Hirondesk.
-- **Community questions** (optional): the one feature that uses a server run by the Hirondesk creators. When you press Share, only the wording of the questions you pick is sent, never your answers.
+- **Community questions** (optional): the one feature that uses a server run by the Hirondesk maintainers. When you press Share, only the wording of the questions you pick is sent, never your answers.
 
-## Creators
+## Creator and contributors
 
-Hirondesk is created and developed by:
+Hirondesk was created by **Husseim Stuck**, who develops and maintains it. Data engineer and GIS engineer based in Berlin, specialised in geospatial data, data quality and large-scale analytics infrastructure; Geospatial Data Engineer at Apple (via Akkodis) from 2023 to 2026. Works with Python, SQL, Snowflake, Streamlit and Tableau. [Portfolio](https://husseim-stuck-portfolio.github.io)
 
-- **Florent Guillaume Chevallier**, co-creator and developer. Geomatician and GIS developer based in Munich, with more than five years of processing, analysing and automating geodata, including pipelines that integrate and update map data from over 40 countries for Apple Maps. Works with Python, QGIS, PostGIS, GDAL and web mapping. [Portfolio](https://florentchevallier.github.io/portfolio/)
-- **Husseim Stuck**, co-creator and developer. Data engineer and GIS engineer based in Berlin, specialised in geospatial data, data quality and large-scale analytics infrastructure; Geospatial Data Engineer at Apple (via Akkodis) from 2023 to 2026. Works with Python, SQL, Snowflake, Streamlit and Tableau. [Portfolio](https://husseim-stuck-portfolio.github.io)
+Contributors:
+
+- **Florent Guillaume Chevallier**: installation, updates, Windows support and the app structure. Geomatician and GIS developer based in Munich. [Portfolio](https://florentchevallier.github.io/portfolio/)
 
 ## AI processing disclosure
 
@@ -99,7 +100,7 @@ Hirondesk is free. You can run local job tracking, edit your profile and search 
 
 - **Reactive Resume:** the built-in full-CV importer accepts a Reactive Resume JSON export, so you may need an account to create that file. The built-in **Apply now** and tracker workflow requires a Reactive Resume account plus a read-only API key and a Full access tracking key. That Full access key can delete data in Reactive Resume, even though Hirondesk does not use it to delete. Without those keys, local search, private answers, and document preparation still work; the built-in Apply now runner does not. Other CV file formats are not yet supported by the importer.
 - **AI provider:** optional. Claude Code needs its own sign-in and a paid Claude plan; a remote OpenAI-compatible service needs the account/key required by its provider; a compatible local model can work without a provider account. You can turn AI off.
-- **Community questions:** no account needed. Pressing **Share** in the Answer library sends only the wording, language and category of the questions you pick to the Hirondesk community database (run by the creators). Your answers never leave your computer.
+- **Community questions:** no account needed. Pressing **Share** in the Answer library sends only the wording, language and category of the questions you pick to the Hirondesk community database (run by the maintainers). Your answers never leave your computer.
 - **LinkedIn:** only needed if you choose to download your Experience and Skills archive yourself. Hirondesk never signs in or fetches your profile.
 - **Employer site:** a particular job site may require its own account to apply. Hirondesk uses the site's visible browser page.
 
