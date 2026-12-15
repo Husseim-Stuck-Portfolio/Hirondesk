@@ -48,6 +48,110 @@ Hirondesk uses Claude Code automatically if it is installed on your computer; ot
 
 Hirondesk does not invent candidate facts, solve CAPTCHAs, enter passwords or one-time codes, or submit an employer application without your explicit approval for that application. An unclear submission is recorded as unknown and must be resolved before retrying.
 
+## What it looks like
+
+*The screenshots show the real app filled with sample data. Every person, company, job and number in them is fictional.*
+
+The basic path takes three steps: **find or add a job → mark it applied → track the reply**. Everything else is optional.
+
+### Command center
+
+The home page. It shows what needs your attention today: new roles to review, deadlines, follow-ups and interviews, then how far your applications have got.
+
+![Command center: today's tasks, upcoming interviews, a stage funnel and applications per month](docs/images/command-center.png)
+
+### Find
+
+**Discover jobs** searches the public job sources you choose, when you press the button, or reads employer links you paste. Results are only previews until you pick the ones to keep.
+
+![Discover jobs: search sources and result cards with a score and the matching CV skills](docs/images/discover-jobs.png)
+
+<details>
+<summary><b>Rank & shortlist</b>: decide which roles are worth your time</summary>
+
+Every saved role gets a score from 0 to 100, with the reasons behind it: job title, skills your CV shows, gaps, location and language. The score helps you decide what to read first; it does not predict whether you will get an interview.
+
+![Rank & shortlist: roles sorted by score, with an explanation of the selected score](docs/images/rank-shortlist.png)
+</details>
+
+<details>
+<summary><b>Job overview</b>: every role in one table</summary>
+
+Search all your roles, see the stage of each one and record the interviews you had. Rejected roles stay in your history.
+
+![Job overview: a searchable table of all roles, grouped by stage](docs/images/job-overview.png)
+</details>
+
+### Apply
+
+**Application desk** holds every role you are working on. The board shows them by stage, and this is where you record an application after sending it. The other tab prepares a CV and letter from your own facts, if you want that.
+
+![Application desk: the board, with roles grouped by stage](docs/images/application-desk.png)
+
+**Follow-ups** lists applications that have had no reply and interviews coming up. It drafts a message for you to edit and send yourself; Hirondesk never sends it.
+
+![Follow-ups: interviews to prepare and a follow-up draft for a silent application](docs/images/follow-ups.png)
+
+<details>
+<summary><b>Apply now</b>: roles with a reviewed CV and letter</summary>
+
+Put them in the order you want and start one. A visible browser opens, Hirondesk helps fill in the form, and nothing is submitted without your approval. This page needs a Reactive Resume account (see [Accounts and what is optional](#accounts-and-what-is-optional)).
+
+![Apply now: an ordered list of roles that are ready to send](docs/images/apply-now.png)
+</details>
+
+<details>
+<summary><b>Answer library</b>: your answers to common application questions</summary>
+
+Write an answer once, in English or German, and approve it for reuse. New questions found in a form wait here for your answer. Answers stay on your computer.
+
+![Answer library: questions and draft answers waiting for approval](docs/images/answer-library.png)
+</details>
+
+<details>
+<summary><b>Interview prep</b>: questions, answers and your own stories</summary>
+
+Collect questions from real interviews, practise your answers, keep examples from your work, and build a preparation pack for a specific role.
+
+![Interview prep: a question bank with one answer open](docs/images/interview-prep.png)
+</details>
+
+### Grow
+
+<details>
+<summary><b>Skill intelligence</b>: what employers ask for</summary>
+
+Compares your saved postings with your CV. Green skills are in your CV, red ones are not, and a stronger colour means more postings ask for the skill.
+
+![Skill intelligence: a heatmap of skills in demand and a learning plan](docs/images/skill-intelligence.png)
+</details>
+
+<details>
+<summary><b>Reports & salary</b>: your search in numbers</summary>
+
+Download an offline report, a report for the German employment agency (Agentur für Arbeit) as PDF or Word, or CSV tables. You can also compare salaries using data you import.
+
+![Reports & salary: key figures, interviews per month and a funnel](docs/images/reports-salary.png)
+</details>
+
+<details>
+<summary><b>Applications & insights</b>: your Reactive Resume history</summary>
+
+Shows the applications you track in Reactive Resume, by month and by stage. It needs a Reactive Resume account.
+
+![Applications & insights: applications per month, by stage, and as a list](docs/images/applications-insights.png)
+</details>
+
+### Setup
+
+| Page | What it is for |
+| --- | --- |
+| Positioning | Present yourself differently for two kinds of roles, for example during a career change. Off by default. |
+| Candidate profile | Import your CV and check the experience, languages and skills Hirondesk uses for matching. |
+| Sources & settings | Choose search terms, company boards and feeds, and whether to check for updates. |
+| Connections | Choose an AI provider, or leave AI off. |
+| System & sync | Check that everything works on your computer, and send selected roles to Reactive Resume. |
+
 ## Install
 
 Python 3.11 or newer is required. On macOS, Hirondesk needs macOS 12 (Monterey) or later: some of the libraries it uses are not available for older versions, and the installer stops with a message on those.
