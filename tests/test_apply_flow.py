@@ -173,6 +173,18 @@ class SessionBridgeTests(TempDir):
         self.assertEqual(submit[0]["tone"], "danger")
         self.assertEqual([option["label"] for option in apply_session.prompt_options("press Enter to review it (or type CANCEL): ")], ["Continue", "Cancel"])
 
+    def test_no_session_is_not_a_crashed_session(self):
+        # A new installation never started a session: Apply now must not say that one ended unexpectedly.
+        self.assertEqual(apply_session.read_session(self.dir), {})
+
+    def test_crashed_session_is_still_reported(self):
+        folder = apply_session.session_dir(self.dir)
+        folder.mkdir(parents=True)
+        (folder / "session.json").write_text(json.dumps({"status": "running", "pid": 0, "heartbeat": 0}), encoding="utf-8")
+        state = apply_session.read_session(self.dir)
+        self.assertEqual(state["status"], "running")
+        self.assertFalse(state["alive"])
+
     def test_request_answer_roundtrip_and_stop(self):
         folder = apply_session.session_dir(self.dir)
         folder.mkdir(parents=True)
