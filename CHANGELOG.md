@@ -18,6 +18,7 @@ Notable project changes are recorded here. Each version is published as a GitHub
 - **Fixed** Job overview counting roles saved for later in its figures: Positions in view, Active and Rejected leave them out, and a new Saved for later figure shows how many there are.
 - **Fixed** browser-assisted applications on macOS 13, where Playwright cannot install its Chromium: the installer now says to install Google Chrome, which Hirondesk then uses, and when Chrome is missing the app no longer suggests the built-in test browser that cannot run there (#3).
 - **Added** permanent deletion in the Answer library: delete questions with their answers and translations, and application forms and the community never add that wording again (can be undone with "Allow deleted questions to come back"). Questions shorter than 5 characters are deleted automatically unless they have an approved answer, unticked questions can be marked "never share", and the translation queue now translates paired rows into English as well as German.
+- **Fixed** Apply now showing "Session ended unexpectedly" on a new installation, before any application session was started.
 
 ## 0.2.4 — 2026-12-09
 

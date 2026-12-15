@@ -115,7 +115,7 @@ def clear_progress(job_id: int, directory=None) -> None:
 # ------------------------------------------------------------------ dashboard side
 def read_session(directory=None) -> dict:
     state = _read_json(session_dir(directory) / "session.json", {})
-    if not isinstance(state, dict):
+    if not isinstance(state, dict) or not state:  # no session was ever started
         return {}
     pid = int(state.get("pid") or 0)
     alive = False
