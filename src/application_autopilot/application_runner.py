@@ -39,7 +39,7 @@ from application_autopilot.db import (
 )
 from application_autopilot.deduplication import add_months, same_role
 from application_autopilot.interaction import ApplicationSkipped, ask_choice
-from application_autopilot.rxresume import list_applications_with_fallback, RxResumeClient
+from application_autopilot.rxresume import auth_rejected, list_applications_with_fallback, RxResumeClient, RxResumeError
 from application_autopilot.rxresume_applications import (
     MAX_APPLICATION_PDF_BYTES,
     RxResumeApplicationError,
@@ -452,6 +452,20 @@ def _require_claude_questions_reviewed(job_id: int, data_dir: Path) -> None:
         )
 
 
+def _remote_application_history_or_none() -> list[dict]:
+    """Earlier applications from Reactive Resume. When the tracker does not answer, the check for an
+    earlier application uses the records on this computer only, so a slow tracker does not block applying.
+    A rejected key still stops the run: it needs fixing, not waiting."""
+    try:
+        remote_applications, _ = list_applications_with_fallback()
+    except RxResumeError as exc:
+        if auth_rejected(exc):
+            raise
+        print(f"Reactive Resume did not answer: {exc} Earlier applications are checked against the records on this computer only.")
+        return []
+    return _rxresume_application_history(remote_applications)
+
+
 LAST_RESULT: dict = {}  # outcome of the most recent start_application call, read by the dashboard session
 
 
@@ -505,8 +519,7 @@ def start_application(
             "Browser support is not installed. Run `pip install -e '.[browser]'` and `playwright install chromium` before starting; no job, document or tracker writes were made."
         )
 
-    remote_applications, _ = list_applications_with_fallback()
-    remote_history = _rxresume_application_history(remote_applications)
+    remote_history = _remote_application_history_or_none()
     combined_history = [*history, *remote_history]
     allow_early = False
     if not any(item.get("_application_active") or item.get("_application_date_unknown") for item in combined_history if same_role(job, item)):

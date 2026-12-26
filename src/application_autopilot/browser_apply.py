@@ -29,6 +29,9 @@ SAFE_FIELD_PATTERNS = {
 FIELD_LABELS = dict(PROFILE_FIELDS)
 
 
+CDP_CONNECT_TIMEOUTS_MS = (20_000, 60_000)  # first try, then one longer try
+
+
 class BrowserApplyError(RuntimeError):
     def __init__(self, message: str, *, attempted: bool = False):
         super().__init__(message)
@@ -197,17 +200,32 @@ class ApplicationBrowserSession:
         from application_autopilot import autopilot_chrome
 
         if autopilot_chrome.browser_mode(self.data_dir) == "chrome":
-            try:
-                endpoint = autopilot_chrome.ensure_running(self.data_dir)
-            except autopilot_chrome.AutopilotChromeError as exc:
-                raise BrowserApplyError(str(exc)) from None
             self._playwright = sync_playwright().start()
-            try:
-                browser = self._playwright.chromium.connect_over_cdp(endpoint, timeout=20_000)
-            except PlaywrightError as exc:
+            browser, connect_error = None, None
+            # A Chrome with many open tabs can take longer than the first wait to answer: check it again
+            # (it is started anew if it closed meanwhile) and wait longer once before giving up.
+            for attempt, timeout in enumerate(CDP_CONNECT_TIMEOUTS_MS):
+                try:
+                    endpoint = autopilot_chrome.ensure_running(self.data_dir)
+                except autopilot_chrome.AutopilotChromeError as exc:
+                    self._playwright.stop()
+                    self._playwright = None
+                    raise BrowserApplyError(str(exc)) from None
+                if attempt:
+                    print("The Autopilot Chrome did not answer in time. Trying once more with a longer wait…")
+                try:
+                    browser = self._playwright.chromium.connect_over_cdp(endpoint, timeout=timeout)
+                    break
+                except PlaywrightError as exc:
+                    connect_error = exc
+            if browser is None:
                 self._playwright.stop()
                 self._playwright = None
-                raise BrowserApplyError("Could not connect to the Autopilot Chrome window. Quit it and press Apply again.") from exc
+                reason = (str(connect_error).strip().splitlines() or ["no answer"])[0][:200]
+                raise BrowserApplyError(
+                    "Could not connect to the Autopilot Chrome window: it is open but did not answer. Close the tabs you "
+                    f"no longer need there, or quit it. Press Apply again. ({reason})"
+                ) from connect_error
             self._attached = True
             self._context = browser.contexts[0] if browser.contexts else browser.new_context()
             self._known_pages.update(id(item) for item in self._context.pages)
