@@ -105,6 +105,29 @@ def set_progress(job_id: int, state: str, message: str = "", directory=None, **e
         _write_json(path, progress)
 
 
+# Runs that did not get through. "uncertain" stays: the application may have been submitted.
+FAILED_STATES = {"error", "stopped", "cancelled", "skipped", "paused_questions"}
+
+
+def clear_failed(directory=None, job_ids=None) -> int:
+    """Forget failed, stopped, cancelled, skipped and paused runs, of all roles or of `job_ids`.
+    Applied, uncertain and running roles keep their record. Returns how many records were removed."""
+    folder = _data_dir(directory)
+    path = folder / PROGRESS_FILE
+    if not path.is_file():
+        return 0
+    only = None if job_ids is None else {str(int(job_id)) for job_id in job_ids}
+    with open(path.with_suffix(".lock"), "a+") as lock:
+        file_lock.lock(lock)
+        progress = load_progress(directory)
+        keep = {key: entry for key, entry in progress.items()
+                if not (entry.get("state") in FAILED_STATES and (only is None or key in only))}
+        removed = len(progress) - len(keep)
+        if removed:
+            _write_json(path, keep)
+    return removed
+
+
 def clear_progress(job_id: int, directory=None) -> None:
     path = _data_dir(directory) / PROGRESS_FILE
     progress = load_progress(directory)
