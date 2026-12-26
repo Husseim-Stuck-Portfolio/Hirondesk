@@ -24,7 +24,7 @@ def _run(stop_at: str = ""):
 
 class MergeTests(unittest.TestCase):
     def test_a_posting_found_by_two_phrases_is_listed_once_with_both(self):
-        from application_autopilot.views.discover import _merge_scan_results
+        from application_autopilot.discovery_scan import _merge_scan_results
 
         def record(term):
             return {"source": "arbeitnow", "source_key": "shared", "title": "Data Analyst", "company_name": "Example GmbH",
