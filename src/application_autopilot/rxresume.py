@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MAX_RESPONSE_BYTES = 20_000_000
+READ_TIMEOUTS_SECONDS = (30, 60)  # a read-only request is tried once more, with a longer wait, when it times out
 FORMATS = ("pdf", "docx", "odt", "md", "json")
 
 
@@ -66,15 +68,22 @@ class RxResumeClient:
             headers={"Accept": "application/json, application/octet-stream, */*", "User-Agent": "ApplicationAutopilot/0.1", "x-api-key": self._api_key},
             method="GET",
         )
-        try:
-            with _NO_REDIRECT_OPENER.open(request, timeout=30) as response:
-                raw = response.read(MAX_RESPONSE_BYTES + 1)
-        except HTTPError as exc:
-            raise RxResumeError(f"Reactive Resume returned HTTP {exc.code} for a read-only request.") from None
-        except URLError as exc:
-            raise RxResumeError(f"Could not reach Reactive Resume: {exc.reason}") from None
-        except TimeoutError:
-            raise RxResumeError("Reactive Resume request timed out.") from None
+        for attempt, timeout in enumerate(READ_TIMEOUTS_SECONDS):
+            try:
+                with _NO_REDIRECT_OPENER.open(request, timeout=timeout) as response:
+                    raw = response.read(MAX_RESPONSE_BYTES + 1)
+                break
+            except HTTPError as exc:
+                raise RxResumeError(f"Reactive Resume returned HTTP {exc.code} for a read-only request.") from None
+            except URLError as exc:
+                if not isinstance(exc.reason, TimeoutError) or attempt == len(READ_TIMEOUTS_SECONDS) - 1:
+                    if isinstance(exc.reason, TimeoutError):
+                        raise RxResumeError("Reactive Resume request timed out.") from None
+                    raise RxResumeError(f"Could not reach Reactive Resume: {exc.reason}") from None
+            except TimeoutError:
+                if attempt == len(READ_TIMEOUTS_SECONDS) - 1:
+                    raise RxResumeError("Reactive Resume request timed out.") from None
+            time.sleep(2)
         if len(raw) > MAX_RESPONSE_BYTES:
             raise RxResumeError("Reactive Resume response exceeded the 20 MB safety limit.")
         return raw

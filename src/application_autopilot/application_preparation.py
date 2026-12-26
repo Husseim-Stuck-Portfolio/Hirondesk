@@ -133,7 +133,7 @@ Save these files in this folder: `{output_dir}`
    - No tables, HTML, images, emojis, columns or placeholders other than missing contact fields.
 2. `{output_letter}.md`: a specific motivation letter in {language}, at most one A4 page (250 to 350 words of body text). Format: sender block (name and contact line from the master resume), date line, recipient company, a bold, specific subject line, salutation, 3 to 4 short paragraphs (optionally 3 to 5 bullets), closing and name. Follow the motivation-letter rules in the writing section below.
 3. `claims_audit.md`: (a) a requirement table: every requirement the posting states, must or nice, covered / bridged / gap, and where; (b) map every achievement, metric, date, qualification and skill claim in both drafts to its source in the master resume or verified profile; (c) a "Stretches" list of wording that might fail the interview backtrack test.
-4. `open_questions.md`: application questions without an exact approved answer. Do not invent answers.
+4. `open_questions.md`: application questions without an exact approved answer. Do not invent answers. Only questions the employer asks the candidate to answer in the application (form fields or written questions such as start date or salary) belong here. A requirement the posting states, such as a certificate, a background or security check, a licence or travel, is not a question: put it in the requirement table of `claims_audit.md` instead.
 5. `unanswered_questions.json` (relative to the job workspace: `drafts/unanswered_questions.json`): `{{"questions":[{{"question":"verbatim wording","language":"English or German","category":"best-fit category"}}]}}`, or `{{"questions":[]}}` when none are uncovered.
 
 When all five files are written, reply with the single word DONE.
@@ -277,7 +277,7 @@ Save files in this folder: `{output_dir}`
 1. `{output_resume}.docx` and `{output_resume}.pdf`: a concise, role-tailored CV in {language}.
 2. `{output_letter}.docx` and `{output_letter}.pdf`: a specific motivation letter in {language}.
 3. `claims_audit.md`: a short list mapping each achievement, metric, date, qualification and skill claim used in the drafts to its source in the master resume or verified profile. List every omitted requirement that lacks evidence.
-4. `open_questions.md`: any application question for which the approved answer catalogue below has no exact, truthful answer. Do not invent an answer.
+4. `open_questions.md`: any application question for which the approved answer catalogue below has no exact, truthful answer. Do not invent an answer. Only questions the employer asks the candidate to answer in the application (form fields or written questions such as start date or salary) belong here. A requirement the posting states, such as a certificate, a background or security check, a licence or travel, is not a question: list it in `claims_audit.md` instead.
 5. `unanswered_questions.json` in this drafts folder (relative to the job workspace: `drafts/unanswered_questions.json`): a UTF-8 JSON object with this shape: `{{"questions":[{{"question":"verbatim wording","language":"English or German","category":"best-fit category"}}]}}`. Include every salary, availability, work-authorization, relocation, motivation, or other application question that lacks an exact approved answer. If none are uncovered, write `{{"questions":[]}}`.
 """
     from application_autopilot import tone as _tone
