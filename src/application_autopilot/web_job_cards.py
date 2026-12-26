@@ -186,7 +186,7 @@ def _render_job_card(job: dict, evidence: dict | None = None, *, namespace: str 
                 )
             st.markdown(f'<div class="autopilot-card-title">{html_lib.escape(title)}</div>', unsafe_allow_html=True)
             st.markdown(f'<div class="autopilot-card-meta">{html_lib.escape(company)} · {html_lib.escape(location)}</div>', unsafe_allow_html=True)
-            badges = []
+            badges = [str(value) for value in job.get("card_badges") or []]  # set by the page showing the card
             if not str(job.get("url") or "").strip():
                 badges.append("Original posting link unavailable")
             status = job.get("status")
