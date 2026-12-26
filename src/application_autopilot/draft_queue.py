@@ -170,6 +170,25 @@ def retry_item(item_id: str, directory=None) -> None:
     _mutate(directory, change)
 
 
+REMOVABLE = {"failed", "cancelled", "paused_limit"}
+
+
+def remove_item(item_id: str, directory=None) -> None:
+    """Take a failed, cancelled or paused role off the queue. Its job and any drafts stay."""
+    def change(state):
+        state["items"] = [item for item in state["items"] if not (item["id"] == item_id and item["status"] in REMOVABLE)]
+    _mutate(directory, change)
+
+
+def remove_failed(directory=None) -> int:
+    """Take every failed role off the queue. Returns how many were removed."""
+    def change(state):
+        before = len(state["items"])
+        state["items"] = [item for item in state["items"] if item["status"] != "failed"]
+        return before - len(state["items"])
+    return _mutate(directory, change)
+
+
 def move_item(item_id: str, offset: int, directory=None) -> None:
     """Move a queued item up (-1) or down (+1) among queued items."""
     def change(state):

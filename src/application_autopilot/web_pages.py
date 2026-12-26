@@ -3000,6 +3000,11 @@ def draft_queue_monitor(ctx) -> None:
     if buttons[2].button("🧹 Clear done", key="queue_clear", width="stretch"):
         _drafts.clear_finished(data_dir)
         st.rerun()
+    failed = [item for item in items if item["status"] == "failed"]
+    if failed and st.button(f"🗑 Remove failed ({len(failed)})", key="queue_remove_failed",
+                            help="Takes the failed roles off the queue. The jobs stay in your tracker; you can queue them again."):
+        _drafts.remove_failed(data_dir)
+        st.rerun()
     if not items:
         st.caption("Nothing queued yet.")
         return
@@ -3029,6 +3034,9 @@ def draft_queue_monitor(ctx) -> None:
                     st.rerun()
             if item["status"] in {"queued", "running"} and controls[2].button("✕", key=f"q_cancel_{item['id']}", help="Cancel", width="stretch"):
                 _drafts.cancel_item(item["id"], data_dir)
+                st.rerun()
+            if item["status"] in _drafts.REMOVABLE and controls[1].button("🗑", key=f"q_remove_{item['id']}", help="Remove from the queue. The job stays in your tracker.", width="stretch"):
+                _drafts.remove_item(item["id"], data_dir)
                 st.rerun()
             if item["status"] in {"failed", "cancelled", "paused_limit"} and controls[2].button("↻", key=f"q_retry_{item['id']}", help="Retry", width="stretch"):
                 _drafts.retry_item(item["id"], data_dir)
