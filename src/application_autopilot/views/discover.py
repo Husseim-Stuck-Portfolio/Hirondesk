@@ -11,7 +11,7 @@ from urllib.parse import urlencode, urlsplit
 
 import streamlit as st
 
-from application_autopilot import discovery_scan, job_portals, saved_for_later, web_pages
+from application_autopilot import discovery_master, discovery_scan, job_portals, saved_for_later, web_pages
 from application_autopilot.ai_job_extraction import JobExtractionError, extract_public_job_posting_with_ai
 from application_autopilot.ai_provider import provider_label, provider_status
 from application_autopilot.application_answers import parse_question_phrasings
@@ -383,10 +383,13 @@ def _run_scan_in_order(
     selected_boards: list[dict],
     selected_feeds: list[dict],
     location_filter: str = "",
+    *,
+    also=None,
     **places,
 ) -> list[dict]:
     """Search the phrases one after another, in the order shown. The roles found so far are kept after each
-    phrase and listed below the button, so stopping (or leaving the page) keeps what was found."""
+    phrase and listed below the button, so stopping (or leaving the page) keeps what was found.
+    `also(state)` is called with the results so far after each phrase (to add them to the master list)."""
     steps = discovery_scan.count_steps(search_terms, selected_sources)
     st.session_state["python_scan_progress"] = {"done": 0, "total": steps}
     stop_col, bar_col = st.columns([1, 5], vertical_alignment="center")
@@ -402,6 +405,8 @@ def _run_scan_in_order(
         st.session_state["python_scan_failures"] = state["failures"]
         st.session_state["python_scan_summary"] = state["summary"]
         st.session_state["python_scan_progress"] = {"done": state["done"], "total": state["total"]}
+        if also:
+            also(state)
         with live.container():
             st.caption(f"{len(state['results'])} unique role(s) so far, duplicates merged:")
             st.dataframe(
@@ -415,6 +420,83 @@ def _run_scan_in_order(
     st.session_state["python_scan_failures"] = outcome["failures"]
     bar.progress(1.0, text=f"Done · {len(outcome['results'])} unique role(s)")
     return outcome["results"]
+
+
+def _rename_queued(search_id: str) -> None:
+    discovery_master.rename_search(search_id, st.session_state.get(f"discovery_queue_name_{search_id}", ""))
+
+
+def _search_queue_section() -> None:
+    """The queued searches, in the order they run, and the button that runs them."""
+    searches = discovery_master.load_queue()
+    if not searches:
+        return
+    with st.container(border=True):
+        st.markdown(f"#### 🗂 Search queue · {len(searches)}")
+        for index, search in enumerate(searches):
+            number, body, up, down, drop = st.columns([0.05, 0.65, 0.1, 0.1, 0.1], vertical_alignment="center")
+            number.markdown(f"**{index + 1}**")
+            with body:
+                st.text_input("Search name", value=search["name"], key=f"discovery_queue_name_{search['id']}", label_visibility="collapsed",
+                              on_change=_rename_queued, args=(search["id"],))
+                st.caption(discovery_master.describe(search))
+            if up.button("↑", key=f"discovery_queue_up_{search['id']}", disabled=index == 0, width="stretch"):
+                discovery_master.move_search(search["id"], -1)
+                st.rerun()
+            if down.button("↓", key=f"discovery_queue_down_{search['id']}", disabled=index == len(searches) - 1, width="stretch"):
+                discovery_master.move_search(search["id"], 1)
+                st.rerun()
+            if drop.button("🗑", key=f"discovery_queue_remove_{search['id']}", help="Remove from the queue", width="stretch"):
+                discovery_master.remove_search(search["id"])
+                st.rerun()
+        if st.button(f"▶ Run queue · {len(searches)} search(es)", type="primary", key="discovery_queue_run", width="stretch"):
+            outcome = _run_queue_in_page()
+            st.session_state.pop("python_scan_progress", None)
+            st.session_state["python_scan_summary"] = outcome["summary"]
+            st.session_state["python_scan_failures"] = outcome["failures"]
+            _log_event("Search queue run", source="Discover jobs", query=", ".join(item["name"] for item in searches),
+                       outcome="completed", result_count=outcome["found"])
+            st.rerun()
+
+
+def _run_queue_in_page() -> dict:
+    """Run the queue with a progress bar and a Stop button; every phrase's roles go to the master list as they come."""
+    stop_col, bar_col = st.columns([1, 5], vertical_alignment="center")
+    stop_col.button("⏹ Stop", key="discovery_queue_stop", help="Stops after the current request. The roles found so far stay on the master list.")
+    overall = bar_col.progress(0.0, text="Starting the queue…")
+    detail = st.empty()
+    live = st.empty()
+    current = {"index": 0, "count": 1, "name": ""}
+
+    def on_search(index: int, count: int, search: dict) -> None:
+        current.update(index=index, count=count, name=search["name"])
+        overall.progress(index / max(count, 1), text=f"Search {index + 1} of {count}: {search['name']}")
+
+    def on_step(done: int, total: int, text: str) -> None:
+        overall.progress(min((current["index"] + done / max(total, 1)) / max(current["count"], 1), 1.0),
+                         text=f"Search {current['index'] + 1} of {current['count']}: {current['name']}")
+        detail.caption(text)
+
+    def on_kept(state: dict) -> None:
+        live.caption(f"{current['name']}: {len(state['results'])} role(s) so far, added to the master list.")
+
+    outcome = discovery_master.run_queue(progress=_scan_progress, on_search=on_search, on_step=on_step, on_kept=on_kept)
+    overall.progress(1.0, text=f"Done · {outcome['found']} role(s) found, {outcome['new']} new")
+    return outcome
+
+
+def _save_master_selection(selected: list[dict], region: str, target_status: str) -> list[int]:
+    """Save roles from the master list, each with the search and region that found it. They are unticked afterwards."""
+    st.session_state["discovery_clear_selection"] = [_selection_key(item, "discovery") for item in selected]
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for item in selected:
+        meta = item.get("discovery") or {}
+        record = {key: value for key, value in item.items() if key not in {"discovery", "card_badges"}}
+        groups.setdefault((str(meta.get("query") or st.session_state.get("python_scan_query", "")), str(meta.get("region") or region)), []).append(record)
+    saved_ids: list[int] = []
+    for (query, group_region), records in groups.items():
+        saved_ids.extend(_save_search_records(records, query, group_region, target_status))
+    return saved_ids
 
 
 def _scan_progress(total: int) -> StepProgress:
@@ -962,12 +1044,18 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
         st.caption("EnglishJobs.de covers Germany only; remote-tag results are Germany listings, not a full Europe/worldwide search. Its automatic filtering can be noisy, so review the employer page. It reads up to 12 selected phrases per scan (30 cards per phrase); click-through links open in your browser and are not fetched by Hirondesk.")
 
     scan_col, scan_help = st.columns([1, 3], vertical_alignment="center")
-    if scan_col.button("Run Python scan", type="primary", disabled=not selected_terms or not chosen_sources or (needs_location and not selected_places), width="stretch"):
+    cannot_search = not selected_terms or not chosen_sources or (needs_location and not selected_places)
+    if scan_col.button("Run Python scan", type="primary", disabled=cannot_search, width="stretch"):
+        query = ", ".join(selected_terms[:12])
+        search_name = discovery_master.default_name(selected_terms, location_filter, region)
+        run_id = discovery_master.start_run("Search · " + search_name)
         st.session_state["python_scan_results"] = _run_scan_in_order(
             selected_terms, region, chosen_sources, selected_boards, selected_feeds, location_filter,
             selected_places=selected_places, radius_by_id=current_radius_by_id, remote_places=remote_places,
+            also=lambda state: discovery_master.add_results(state["results"], run_id=run_id, search_name=search_name, query=query, region=region),
         )
-        st.session_state["python_scan_query"] = ", ".join(selected_terms[:12])
+        discovery_master.finish_run(run_id, found=len(st.session_state["python_scan_results"]), failures=st.session_state.get("python_scan_failures", []))
+        st.session_state["python_scan_query"] = query
         _log_event(
             "Python job scan",
             source=", ".join(sorted(chosen_sources)),
@@ -977,13 +1065,31 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
             result_count=len(st.session_state["python_scan_results"]),
         )
         st.rerun()
-    scan_help.caption("Runs only when you press the button. Searches the ticked phrases one after another, in the order shown, and lists the roles below as they are found. Public APIs and configured company boards are queried by Python; job listings stay local until you choose a destination.")
+    scan_help.caption("Runs only when you press the button. Searches the ticked phrases one after another, in the order shown, and adds the roles to the master list below. Public APIs and configured company boards are queried by Python; job listings stay local until you choose a destination.")
+    queue_col, queue_help = st.columns([1, 3], vertical_alignment="center")
+    if queue_col.button("➕ Add to queue", key="discovery_queue_add", disabled=cannot_search, width="stretch"):
+        try:
+            entry = discovery_master.add_search({
+                "terms": selected_terms, "region": region, "sources": chosen_sources, "boards": selected_boards, "feeds": selected_feeds,
+                "location_filter": location_filter, "selected_places": selected_places, "radius_by_id": current_radius_by_id,
+                "remote_places": remote_places,
+            })
+            st.toast(f"Queued: {entry['name']}")
+            st.rerun()
+        except ValueError as exc:
+            st.error(str(exc))
+    queue_help.caption("Saves this search (ticked phrases and skills, places, work mode, sources) to the queue. Set up the next search and add it too; "
+                       "Run queue then searches them all, one after another, into the same master list.")
+    _search_queue_section()
 
-    results = st.session_state.get("python_scan_results", [])
-    failures = st.session_state.get("python_scan_failures", [])
+    results = discovery_master.items()
+    last_run = discovery_master.last_run()
+    failures = list((last_run or {}).get("failures") or [])
     scan_progress = st.session_state.get("python_scan_progress") or {}
     if scan_progress and scan_progress.get("done", 0) < scan_progress.get("total", 0):
         st.info(f"The search stopped after {scan_progress['done']} of {scan_progress['total']} step(s). The roles found so far are below; press Run Python scan to search again.")
+    elif last_run and not last_run.get("complete"):
+        st.info(f"The last run ({last_run.get('label')}) stopped before the end. The roles it found are on the master list; run it again to finish.")
     if st.session_state.get("python_scan_summary"):
         with st.expander("Results per phrase"):
             for line in st.session_state["python_scan_summary"]:
@@ -1011,31 +1117,35 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
             st.info(f"{len(excluded_results)} role(s) hidden by title exclusions: " + ", ".join(excluded_counts))
             results = [item for item in results if item not in excluded_results]
     if results:
-        st.markdown(f"### {len(results)} unique job posting(s)")
-        st.caption("Duplicates are merged by posting URL, while their search phrases and source boards are retained.")
+        head, clear_col = st.columns([4, 1], vertical_alignment="center")
+        head.markdown(f"### Master list · {len(results)} unique job posting(s)")
+        with clear_col.popover("🧹 Clear list", width="stretch"):
+            st.caption("Empties the master list. Your queue, your pipeline and roles saved for later stay.")
+            if st.button("Clear the master list", key="discovery_master_clear", type="primary"):
+                discovery_master.clear()
+                st.rerun()
+        newest = sum(1 for item in results if discovery_master.is_new(item, last_run))
+        st.caption("Every search adds its roles here, so the list builds up across searches and runs. Duplicates are merged by posting URL, "
+                   "and each role keeps the phrases, sources and searches that found it."
+                   + (f" Last run: {last_run.get('label')}, {str(last_run.get('started_at') or '')[:16].replace('T', ' ')} UTC · 🆕 {newest} new." if last_run else ""))
         _annotate_discovery_applications(results, rx_snapshot.get("applications", []), local_jobs)
-        hide_previous = st.checkbox(
-            "Hide roles already tracked or applied to",
-            value=True,
-            key="discovery_hide_previous_applications",
-            help="Previously tracked and recent applications are hidden by default. An exact rejected posting stays blocked; a role with a previous application can become eligible six months later when its date is known.",
-        )
+        for key in st.session_state.pop("discovery_clear_selection", []):  # roles you just acted on are unticked
+            st.session_state[key] = False
+        for item in results:
+            searches = (item.get("discovery") or {}).get("searches") or []
+            item["card_badges"] = (["🆕 New"] if discovery_master.is_new(item, last_run) else []) + (
+                ["Found by: " + ", ".join(searches[:2]) + (f" +{len(searches) - 2}" if len(searches) > 2 else "")] if searches else [])
         previously_tracked = [item for item in results if (item.get("application_match") or {}).get("hide_by_default")]
-        visible_results = [
-            item for item in results
-            if not hide_previous or not (item.get("application_match") or {}).get("hide_by_default")
-        ]
-        if previously_tracked:
-            st.info(f"{len(previously_tracked)} previously tracked or applied posting(s) {'hidden' if hide_previous else 'shown'} in this search. Rejected exact postings stay blocked; submitted roles may become eligible after six months.")
+        visible_results = [item for item in results if not (item.get("application_match") or {}).get("hide_by_default")]
         if not visible_results:
-            st.info("All results are already tracked, already applied to, rejected, or awaiting the six-month reapplication date. Turn off the filter above to review them.")
+            st.info("Every role on the list is already tracked, applied to, rejected, or waiting for the six-month reapplication date. They are listed below.")
         visible_results = web_pages.sort_by_score(SimpleNamespace(project_root=PROJECT_ROOT, search_keywords=_search_keywords), visible_results)
         web_pages.select_all_box([_selection_key(item, "discovery") for item in visible_results if not (item.get("application_match") or {}).get("blocked")],
                                  "discovery_select_all_box", "Select all selectable results")
         for item in visible_results:
             _render_job_card(item, evidence, namespace="discovery")
         selected = [
-            item for item in _selected_jobs(visible_results, namespace="discovery")
+            item for item in _selected_jobs(visible_results + previously_tracked, namespace="discovery")
             if not (item.get("application_match") or {}).get("blocked")
         ]
         if selected:
@@ -1044,24 +1154,23 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
                                      help="Keeps these postings in your local database but out of this overview and out of the pipeline. "
                                           "Find them under Discover jobs → Saved for later when you want to decide."):
                 try:
-                    saved_ids = _save_search_records(selected, st.session_state.get("python_scan_query", ""), region, "discovered")
+                    saved_ids = _save_master_selection(selected, region, "discovered")
                     saved_for_later.park(saved_ids, reason="Discover · Python scan")
-                    gone = {str(item.get("url") or item.get("source_key")) for item in selected}
-                    st.session_state["python_scan_results"] = [item for item in results if str(item.get("url") or item.get("source_key")) not in gone]
+                    discovery_master.remove([str((item.get("discovery") or {}).get("key") or "") for item in selected])
                     st.success(f"Saved {len(saved_ids)} posting(s) for later. They are out of this overview; open Discover jobs → Saved for later to decide.")
                     st.rerun()
                 except (SourceError, ValueError) as exc:
                     st.error(f"Could not save the selected postings: {exc}")
             if action_cols[0].button(f"Add {len(selected)} to pipeline", type="primary", key="scan_add_to_pipeline"):
                 try:
-                    saved_ids = _save_search_records(selected, st.session_state.get("python_scan_query", ""), region, "discovered")
+                    saved_ids = _save_master_selection(selected, region, "discovered")
                     st.success(f"Added {len(saved_ids)} posting(s) to the New stage of your pipeline.")
                     st.rerun()
                 except (SourceError, ValueError) as exc:
                     st.error(f"Could not import the selected postings: {exc}")
             if action_cols[1].button(f"Shortlist {len(selected)}", key="scan_shortlist"):
                 try:
-                    saved_ids = _save_search_records(selected, st.session_state.get("python_scan_query", ""), region, "shortlisted")
+                    saved_ids = _save_master_selection(selected, region, "shortlisted")
                     st.success(f"Added {len(saved_ids)} posting(s) directly to your shortlist.")
                     st.rerun()
                 except (SourceError, ValueError) as exc:
@@ -1073,8 +1182,10 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
                 args=(selected, False, "discovery"),
             ):
                 st.rerun()
-        if hide_previous and previously_tracked:
-            with st.expander(f"Show {len(previously_tracked)} matching tracker roles for reference"):
+        if previously_tracked:
+            st.markdown(f"#### Already applied or tracked · {len(previously_tracked)}")
+            st.caption("Kept apart so you don't apply twice. An exact rejected posting stays blocked; a role you applied to can become eligible again six months later when the application date is known.")
+            with st.expander(f"Show the {len(previously_tracked)} role(s)"):
                 for item in previously_tracked:
                     _render_job_card(item, evidence, namespace="discovery")
 

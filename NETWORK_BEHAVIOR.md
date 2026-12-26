@@ -6,7 +6,7 @@ Some features inherently contact another service. The app must keep these action
 
 | Action | Data that leaves the computer | Control |
 |---|---|---|
-| Search a public job source | Search terms, selected location/scope, request metadata | User presses Search; source provider receives the request. |
+| Search a public job source | Search terms, selected location/scope, request metadata | User presses Run Python scan, or Run queue in Discover jobs (each queued search sends the same requests as its own scan, one search after another); source provider receives the request. |
 | Open an employer page or submit a form | Browser request data; an approved submission sends the user's form answers and documents to that employer | User opens the page and approves each submission. |
 | Use Claude Code for a structured AI task | The prompt and included selected text, which may contain job-posting text, candidate facts, answers, or documents | User invokes the task. **Claude Code sends prompts to an AI service for processing.** Review the included text first. |
 | Use a remote OpenAI-compatible AI endpoint | The selected prompt and text included in it; the API key is sent to the configured endpoint for authentication | Hirondesk sends a request only after the user starts an AI task. The endpoint provider's retention, privacy, and billing terms apply. |
