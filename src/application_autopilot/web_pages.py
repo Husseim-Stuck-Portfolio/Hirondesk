@@ -2861,15 +2861,17 @@ def _brief_inputs(ctx) -> dict:
     }
 
 
-def queue_drafts(ctx, jobs: list[dict]) -> tuple[list[dict], list[str]]:
-    """Build queue-mode briefs and enqueue them. Returns (added items, skipped messages)."""
+def queue_drafts(ctx, jobs: list[dict], languages: dict[int, str] | None = None) -> tuple[list[dict], list[str]]:
+    """Build queue-mode briefs and enqueue them. Returns (added items, skipped messages).
+
+    `languages` maps a job id to the language the user chose; other roles follow the posting."""
     inputs = _brief_inputs(ctx)
     entries, skipped = [], []
     for job in jobs:
         if integrity_for(job)["verdict"] == "suspicious":
             skipped.append(f"{job.get('title')} @ {job.get('company')}: posting flagged as suspicious; prepare it in detail mode after checking it.")
             continue
-        language = str(detect_job_language(job).get("language") or "English")
+        language = (languages or {}).get(int(job["id"])) or str(detect_job_language(job).get("language") or "English")
         resolved = angle_for(job)
         base = resolve_base_resume(resolved["profile"], ctx.project_root)
         try:
@@ -2912,7 +2914,7 @@ def desk_batch(ctx, jobs: list[dict]) -> None:
         "Role": str(job.get("title") or ""),
         "Company": str(job.get("company") or ""),
         "Angle": positioning[angle_for(job, positioning, overrides)["angle"]]["short_label"],
-        "Language": str(detect_job_language(job).get("language") or ""),
+        "Language": _batch_language(job),
         "Score": rank_for(ctx, job)["score"],
         "Documents": f"{states[int(job['id'])]['icon']} {states[int(job['id'])]['label']}",
         "Integrity": integrity_for(job)["verdict"],
@@ -2925,12 +2927,22 @@ def desk_batch(ctx, jobs: list[dict]) -> None:
             row["Draft"] = everything
         edited = st.data_editor(
             rows, hide_index=True, width="stretch", key=f"batch_editor_{only_missing}_{version}",
-            disabled=[key for key in rows[0] if key != "Draft"],
-            column_config={"Draft": st.column_config.CheckboxColumn("Draft", width="small"), "Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%d")},
+            disabled=[key for key in rows[0] if key not in {"Draft", "Language"}],
+            column_config={"Draft": st.column_config.CheckboxColumn("Draft", width="small"), "Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%d"),
+                           "Language": st.column_config.SelectboxColumn("Language", options=["English", "German", LANGUAGE_TO_CHOOSE], required=True,
+                                                                        help="Detected from the stored posting text. Change it if the posting is in another language.")},
         )
         records = edited.to_dict("records") if hasattr(edited, "to_dict") else list(edited)
         chosen_ids = [int(record["ID"]) for record in records if record.get("Draft")]
         chosen = [job for job in eligible if int(job["id"]) in chosen_ids]
+        chosen_languages = {int(record["ID"]): str(record.get("Language") or "") for record in records if record.get("Draft")}
+        unresolved = [job for job in chosen if chosen_languages.get(int(job["id"])) not in {"English", "German"}]
+        if unresolved:
+            st.warning(
+                "Choose the language for " + ", ".join(f"{job.get('title')} @ {job.get('company')}" for job in unresolved[:5])
+                + (" and more" if len(unresolved) > 5 else "")
+                + ". Their stored text is too short or too mixed to tell the posting's language (job boards such as EnglishJobs.de keep only a summary). Open the posting and pick English or German in the Language column."
+            )
         ready, reason = claude_subscription_status()
         if not ready:
             st.warning(reason)
@@ -2940,8 +2952,8 @@ def desk_batch(ctx, jobs: list[dict]) -> None:
             "(file tools only: no shell, web, MCP or saved session). Drafts stay unapproved until I review them.",
             key="batch_consent",
         )
-        if st.button(f"✍️ Queue Claude drafts for {len(chosen)} role(s)", type="primary", disabled=not (chosen and consent and ready), key="batch_queue_button"):
-            added, skipped = queue_drafts(ctx, chosen)
+        if st.button(f"✍️ Queue Claude drafts for {len(chosen)} role(s)", type="primary", disabled=not (chosen and consent and ready) or bool(unresolved), key="batch_queue_button"):
+            added, skipped = queue_drafts(ctx, chosen, chosen_languages)
             if added:
                 st.success(f"Queued {len(added)} role(s). Claude works through them one after another in the background.")
             for message in skipped:
@@ -2953,6 +2965,17 @@ def desk_batch(ctx, jobs: list[dict]) -> None:
     draft_queue_monitor(ctx)
     drafts_review(ctx, eligible)
     humanizer_tool("desk")
+
+
+LANGUAGE_TO_CHOOSE = "Choose…"
+
+
+def _batch_language(job: dict) -> str:
+    """Language shown in the batch table: the detected one, or a prompt to choose when the posting text cannot tell."""
+    detection = detect_job_language(job)
+    if detection.get("confidence") == "low":
+        return LANGUAGE_TO_CHOOSE
+    return str(detection.get("language") or "English")
 
 
 @st.fragment(run_every=6)

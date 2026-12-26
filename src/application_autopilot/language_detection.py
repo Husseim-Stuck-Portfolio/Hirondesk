@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import re
 
+# Job boards such as EnglishJobs.de keep only a short card summary and link out to the employer's
+# posting. A summary this short says little about the posting's real language.
+SHORT_POSTING_WORDS = 120
+
 
 _GERMAN_WORDS = {
     "aber", "ab", "als", "an", "auch", "auf", "aus", "bei", "beim", "bis", "bist", "bitte",
@@ -41,11 +45,13 @@ def detect_job_language(job: dict) -> dict[str, object]:
         description = re.sub(r"<[^>]+>", " ", str(job.get("description_html") or ""))
     text = f"{title} {title} {description}"
     language, confidence, german_hits, english_hits = detect_text_language(text)
-    if len(re.findall(r"\w+", text, flags=re.UNICODE)) < 25:
+    short_text = len(re.findall(r"\w+", description, flags=re.UNICODE)) < SHORT_POSTING_WORDS
+    if short_text or len(re.findall(r"\w+", text, flags=re.UNICODE)) < 25:
         confidence = "low"
     return {
         "language": language,
         "confidence": confidence,
         "german_signals": german_hits,
         "english_signals": english_hits,
+        "short_text": short_text,
     }

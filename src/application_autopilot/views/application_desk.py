@@ -163,6 +163,8 @@ def _application_desk_tab(jobs: list[dict]) -> None:
     detected_language = str(language_detection["language"])
     confidence_note = "strong wording signals" if language_detection["confidence"] == "high" else "limited wording signals"
     st.caption(f"Detected posting language: **{detected_language}** ({confidence_note}). Documents and answer translation default to this language.")
+    if language_detection.get("short_text"):
+        st.warning("Hirondesk only has a short summary of this posting, so the detected language may be wrong. Open the posting and choose its language below.")
     language_choice = st.radio(
         "Application language",
         ["Automatic", "English", "German"],
