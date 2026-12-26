@@ -6,6 +6,8 @@ without the dashboard.
 
 from __future__ import annotations
 
+import time
+
 from application_autopilot.db import canonicalize_url
 from application_autopilot.location_search import display_place, matches_selected_places, place_aliases
 from application_autopilot.sources import (
@@ -229,6 +231,121 @@ def scan_in_order(
         failures.extend(found_failures)
         done += 1
         keep(done, found, "Company boards and feeds")
+    state.update(results=list(merged.values()), done=done)
+    return state
+
+
+BLOCK_PAUSE_SECONDS = 60  # between blocks of requests to a source with a limit, in the each-place-and-phrase mode
+
+
+def scan_passes(region: str, selected_places: list[dict] | None = None, radius_by_id: dict[str, int] | None = None,
+                remote_places: list[dict] | None = None) -> list[dict]:
+    """The places searched one at a time: each city, region or country on its own, then remote roles in the chosen
+    countries as one more pass. "Remote only, from anywhere" is a single pass."""
+    radius_by_id = radius_by_id or {}
+    passes = [{"label": display_place(place), "location_filter": display_place(place), "selected_places": [place],
+               "radius_by_id": {key: value for key, value in radius_by_id.items() if key == str(place.get("id"))}, "remote_places": []}
+              for place in selected_places or []]
+    if remote_places:
+        passes.append({"label": "Remote in " + ", ".join(display_place(place) for place in remote_places), "location_filter": "",
+                       "selected_places": [], "radius_by_id": {}, "remote_places": list(remote_places)})
+    if not passes:
+        passes.append({"label": "Remote, anywhere" if region == "worldwide_remote" else "Anywhere", "location_filter": "",
+                       "selected_places": [], "radius_by_id": {}, "remote_places": []})
+    return passes
+
+
+def count_each_steps(search_terms: list[str], selected_sources: set[str], passes: list[dict]) -> int:
+    """Steps of the each-place-and-phrase mode: one per place and phrase, plus one for boards and feeds."""
+    phrase_sources = {source for source in selected_sources if source in PHRASE_SOURCE_LIMITS}
+    return (len(passes) * len(search_terms) if phrase_sources else 0) + (1 if selected_sources - phrase_sources else 0)
+
+
+def _wait(seconds: int, on_wait=None) -> None:
+    """Wait a second at a time, so a caller can show the countdown (and the dashboard can stop the run)."""
+    for remaining in range(int(seconds), 0, -1):
+        if on_wait:
+            on_wait(remaining)
+        time.sleep(1)
+
+
+def scan_each(
+    search_terms: list[str],
+    region: str,
+    selected_sources: set[str],
+    selected_boards: list[dict],
+    selected_feeds: list[dict],
+    location_filter: str = "",
+    *,
+    selected_places: list[dict] | None = None,
+    radius_by_id: dict[str, int] | None = None,
+    remote_places: list[dict] | None = None,
+    progress=None,
+    on_step=None,
+    on_kept=None,
+    on_wait=None,
+    pause_seconds: int = BLOCK_PAUSE_SECONDS,
+    wait=None,
+) -> dict:
+    """Search each place and each phrase once, so the return of every combination shows.
+
+    A source with a limit per scan (PHRASE_SOURCE_LIMITS) never gets more requests in a row than that limit: after a
+    block, the run waits `pause_seconds`, then goes on, so every phrase is still covered. Company boards and feeds are
+    read once at the end, as in a normal scan. Returns {"results", "failures", "summary", "combinations", "done", "total"};
+    each combination is {"place", "phrase", "found", "new"}, where new means not found by an earlier combination."""
+    wait = wait or _wait
+    phrase_sources = {source for source in selected_sources if source in PHRASE_SOURCE_LIMITS}
+    whole_list_sources = selected_sources - phrase_sources
+    passes = scan_passes(region, selected_places, radius_by_id, remote_places)
+    steps = count_each_steps(search_terms, selected_sources, passes)
+    merged: dict[str, dict] = {}
+    failures: list[str] = []
+    summary: list[str] = []
+    combinations: list[dict] = []
+    in_a_row = {source: 0 for source in phrase_sources if PHRASE_SOURCE_LIMITS[source]}
+    state = {"results": [], "failures": failures, "summary": summary, "combinations": combinations, "done": 0, "total": steps}
+
+    def keep(done: int) -> None:
+        state.update(results=list(merged.values()), done=done)
+        if on_kept:
+            on_kept({**state, "failures": list(failures), "summary": list(summary), "combinations": list(combinations)})
+
+    done = 0
+    if phrase_sources:
+        for scan_pass in passes:
+            for term in search_terms:
+                full = [source for source, count in in_a_row.items() if count >= PHRASE_SOURCE_LIMITS[source]]
+                if full:
+                    names = " and ".join(f"{source.split(' ')[0]} ({PHRASE_SOURCE_LIMITS[source]} in a row)" for source in sorted(full))
+                    if on_step:
+                        on_step(done, steps, f"Pausing {pause_seconds} s to stay within the limits of {names}…")
+                    wait(pause_seconds, on_wait)
+                    for source in full:
+                        in_a_row[source] = 0
+                if on_step:
+                    on_step(done, steps, f"{scan_pass['label']} · {term} · {len(merged)} unique role(s) so far")
+                found, found_failures = scan_sources(
+                    [term], region, phrase_sources, [], [], scan_pass["location_filter"], progress=progress,
+                    selected_places=scan_pass["selected_places"], radius_by_id=scan_pass["radius_by_id"], remote_places=scan_pass["remote_places"],
+                )
+                for source in in_a_row:
+                    in_a_row[source] += 1
+                failures.extend(f"{scan_pass['label']}: {item}" for item in found_failures)
+                new = _merge_scan_results(merged, found)
+                combinations.append({"place": scan_pass["label"], "phrase": term, "found": len(found), "new": new})
+                summary.append(f"{scan_pass['label']} · {term}: {len(found)} found, {new} new")
+                done += 1
+                keep(done)
+    if whole_list_sources:
+        if on_step:
+            on_step(done, steps, f"Company boards and feeds · {len(merged)} unique role(s) so far")
+        found, found_failures = scan_sources(search_terms, region, whole_list_sources, selected_boards, selected_feeds, location_filter,
+                                             progress=progress, selected_places=selected_places, radius_by_id=radius_by_id, remote_places=remote_places)
+        failures.extend(found_failures)
+        new = _merge_scan_results(merged, found)
+        summary.append(f"Company boards and feeds: {len(found)} found, {new} new")
+        done += 1
+        keep(done)
     state.update(results=list(merged.values()), done=done)
     return state
 

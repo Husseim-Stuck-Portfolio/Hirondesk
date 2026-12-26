@@ -452,6 +452,7 @@ def _search_queue_section() -> None:
         if st.button(f"▶ Run queue · {len(searches)} search(es)", type="primary", key="discovery_queue_run", width="stretch"):
             outcome = _run_queue_in_page()
             st.session_state.pop("python_scan_progress", None)
+            st.session_state["python_scan_combinations"] = outcome.get("combinations") or []
             st.session_state["python_scan_summary"] = outcome["summary"]
             st.session_state["python_scan_failures"] = outcome["failures"]
             _log_event("Search queue run", source="Discover jobs", query=", ".join(item["name"] for item in searches),
@@ -506,7 +507,8 @@ def _run_queue_in_page() -> dict:
     def on_kept(state: dict) -> None:
         live.caption(f"{current['name']}: {len(state['results'])} role(s) so far, added to the master list.")
 
-    outcome = discovery_master.run_queue(progress=_scan_progress, on_search=on_search, on_step=on_step, on_kept=on_kept)
+    outcome = discovery_master.run_queue(progress=_scan_progress, on_search=on_search, on_step=on_step, on_kept=on_kept,
+                                         on_wait=lambda remaining: detail.caption(f"Pausing to stay within the source limits · {remaining} s"))
     overall.progress(1.0, text=f"Done · {outcome['found']} role(s) found, {outcome['new']} new")
     return outcome
 
@@ -523,6 +525,84 @@ def _save_master_selection(selected: list[dict], region: str, target_status: str
     for (query, group_region), records in groups.items():
         saved_ids.extend(_save_search_records(records, query, group_region, target_status))
     return saved_ids
+
+
+SCAN_MODES = {
+    "together": "All phrases together",
+    "each": "Each place and each phrase separately",
+}
+
+
+def _scan_mode_choice(selected_terms: list[str], chosen_sources: set[str], region: str, selected_places: list[dict], remote_places: list[dict]) -> str:
+    """How Run Python scan and Add to queue search: all phrases at once, or each place and each phrase on its own."""
+    saved = str(_load_local_settings().get("scan_mode") or "together")
+    mode = st.radio("How to search", list(SCAN_MODES), index=list(SCAN_MODES).index(saved) if saved in SCAN_MODES else 0,
+                    format_func=SCAN_MODES.get, horizontal=True, key="discovery_scan_mode",
+                    on_change=lambda: _save_setting_changes(scan_mode=st.session_state["discovery_scan_mode"]))
+    if mode != "each":
+        return mode
+    passes = discovery_scan.scan_passes(region, selected_places, remote_places=remote_places)
+    combinations = len(passes) * len(selected_terms)
+    pauses = sum(max(0, -(-combinations // limit) - 1) for source, limit in discovery_scan.PHRASE_SOURCE_LIMITS.items()
+                 if limit and source in chosen_sources)
+    st.caption(f"Searches each of {len(passes)} place(s) with each of {len(selected_terms)} phrase(s) on its own: {combinations} search(es), "
+               "and shows what every combination returns. HiringCafe gets at most 5 searches in a row and EnglishJobs.de at most 12; "
+               f"after each block Hirondesk pauses {discovery_scan.BLOCK_PAUSE_SECONDS} s, so every phrase is covered within their limits"
+               + (f" (about {pauses} pause(s) this time)." if pauses else "."))
+    return mode
+
+
+def _run_scan_each(
+    search_terms: list[str],
+    region: str,
+    selected_sources: set[str],
+    selected_boards: list[dict],
+    selected_feeds: list[dict],
+    location_filter: str = "",
+    *,
+    also=None,
+    **places,
+) -> list[dict]:
+    """Each place and each phrase on its own, with a live table of what each combination returns."""
+    st.session_state["python_scan_progress"] = {"done": 0, "total": 1}
+    stop_col, bar_col = st.columns([1, 5], vertical_alignment="center")
+    stop_col.button("⏹ Stop", key="python_scan_stop", help="Stops after the current request. The roles found so far stay on the master list.")
+    bar = bar_col.progress(0.0, text="Starting the search…")
+    detail = st.empty()
+    live = st.empty()
+
+    def step(done: int, total: int, text: str) -> None:
+        bar.progress(done / max(total, 1), text=text)
+
+    def keep(state: dict) -> None:
+        st.session_state["python_scan_results"] = state["results"]
+        st.session_state["python_scan_failures"] = state["failures"]
+        st.session_state["python_scan_summary"] = state["summary"]
+        st.session_state["python_scan_combinations"] = state["combinations"]
+        st.session_state["python_scan_progress"] = {"done": state["done"], "total": state["total"]}
+        if also:
+            also(state)
+        with live.container():
+            _combinations_table(state["combinations"], live=True)
+
+    outcome = discovery_scan.scan_each(search_terms, region, selected_sources, selected_boards, selected_feeds, location_filter,
+                                       progress=_scan_progress, on_step=step, on_kept=keep,
+                                       on_wait=lambda remaining: detail.caption(f"Pausing to stay within the source limits · {remaining} s"), **places)
+    st.session_state["python_scan_failures"] = outcome["failures"]
+    bar.progress(1.0, text=f"Done · {len(outcome['results'])} unique role(s)")
+    return outcome["results"]
+
+
+def _combinations_table(combinations: list[dict], live: bool = False) -> None:
+    """What each place and phrase returned."""
+    working = sum(1 for item in combinations if item.get("found"))
+    st.markdown(f"**What each place and phrase returned** · {working} of {len(combinations)} combination(s) found roles")
+    st.dataframe(
+        [{**({"Search": item["search"]} if item.get("search") else {}), "Place": item["place"], "Phrase": item["phrase"],
+          "Found": item["found"], "New": item["new"]} for item in combinations],
+        hide_index=True, width="stretch", height=min(38 + 35 * len(combinations), 360 if live else 420),
+        column_config={"New": st.column_config.NumberColumn("New", help="Not found by an earlier place or phrase in this run")},
+    )
 
 
 def _scan_progress(total: int) -> StepProgress:
@@ -1069,13 +1149,16 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
     if "EnglishJobs.de public search" in chosen_sources:
         st.caption("EnglishJobs.de covers Germany only; remote-tag results are Germany listings, not a full Europe/worldwide search. Its automatic filtering can be noisy, so review the employer page. It reads up to 12 selected phrases per scan (30 cards per phrase); click-through links open in your browser and are not fetched by Hirondesk.")
 
+    scan_mode = _scan_mode_choice(selected_terms, chosen_sources, region, selected_places, remote_places)
     scan_col, scan_help = st.columns([1, 3], vertical_alignment="center")
     cannot_search = not selected_terms or not chosen_sources or (needs_location and not selected_places)
     if scan_col.button("Run Python scan", type="primary", disabled=cannot_search, width="stretch"):
         query = ", ".join(selected_terms[:12])
         search_name = discovery_master.default_name(selected_terms, location_filter, region)
         run_id = discovery_master.start_run("Search · " + search_name)
-        st.session_state["python_scan_results"] = _run_scan_in_order(
+        st.session_state.pop("python_scan_combinations", None)
+        run_scan = _run_scan_each if scan_mode == "each" else _run_scan_in_order
+        st.session_state["python_scan_results"] = run_scan(
             selected_terms, region, chosen_sources, selected_boards, selected_feeds, location_filter,
             selected_places=selected_places, radius_by_id=current_radius_by_id, remote_places=remote_places,
             also=lambda state: discovery_master.add_results(state["results"], run_id=run_id, search_name=search_name, query=query, region=region),
@@ -1098,7 +1181,7 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
             entry = discovery_master.add_search({
                 "terms": selected_terms, "region": region, "sources": chosen_sources, "boards": selected_boards, "feeds": selected_feeds,
                 "location_filter": location_filter, "selected_places": selected_places, "radius_by_id": current_radius_by_id,
-                "remote_places": remote_places,
+                "remote_places": remote_places, "mode": scan_mode,
             })
             st.toast(f"Queued: {entry['name']}")
             st.rerun()
@@ -1119,6 +1202,8 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
                 "The roles it finds join the master list as it goes; reload the page to see them.")
     elif last_run and not last_run.get("complete"):
         st.info(f"The last run ({last_run.get('label')}) stopped before the end. The roles it found are on the master list; run it again to finish.")
+    if st.session_state.get("python_scan_combinations"):
+        _combinations_table(st.session_state["python_scan_combinations"])
     if st.session_state.get("python_scan_summary"):
         with st.expander("Results per phrase"):
             for line in st.session_state["python_scan_summary"]:
