@@ -3429,6 +3429,12 @@ def drafts_review(ctx, jobs: list[dict]) -> None:
                 added, skipped = queue_drafts(ctx, [job])
                 st.toast("Queued again." if added else (skipped[0] if skipped else "Already queued."))
                 st.rerun()
+            if st.button("🗑 Remove these drafts", key=f"review_discard_{job_id}",
+                         help="Takes this role off Review and approve. The drafts move to a 'discarded' folder in the role's workspace, nothing is deleted. Approved PDFs and the job stay."):
+                moved = _drafts.discard_drafts(job_id, _data())
+                _queue_snapshot.clear()
+                st.toast(f"Removed {moved} draft file(s) from review. They are kept in the role's discarded folder.")
+                st.rerun()
 
 
 # ================================================================ Apply now
