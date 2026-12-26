@@ -26,7 +26,6 @@ from application_autopilot.db import (
     update_status,
     upsert_job,
 )
-from application_autopilot.location_search import matches_selected_places
 from application_autopilot.matching import match_job
 from application_autopilot.rxresume_applications import RxResumeApplicationError, sync_saved_jobs_to_rxresume
 from application_autopilot.sources import SourceError
@@ -98,51 +97,6 @@ def _save_manual_job(company: str, title: str, url: str, location: str, descript
         return job_id
     finally:
         connection.close()
-
-
-def _record_matches_search(
-    record: dict,
-    keyword: str,
-    region: str,
-    location_filter: str = "",
-    *,
-    selected_places: list[dict] | None = None,
-    radius_by_id: dict[str, int] | None = None,
-    remote_places: list[dict] | None = None,
-) -> bool:
-    title = str(record.get("title") or "")
-    location = str(record.get("location") or "")
-    description = str(record.get("description_text") or "")
-    workplace = str(record.get("workplace_type") or "")
-    posting_text = " ".join((title, location, description, workplace)).casefold()
-    query_tokens = [token for token in keyword.casefold().split() if token]
-    if query_tokens and not all(token in posting_text for token in query_tokens):
-        return False
-    location_text = location.casefold()
-    remote_terms = ("remote", "home office", "home-office", "homeoffice", "fully remote", "fully-remote")
-    remote_exclusions = ("not remote", "no remote", "not fully remote", "remote work is not", "remote work isn't")
-    is_remote = any(token in posting_text for token in remote_terms) and not any(token in posting_text for token in remote_exclusions)
-    location_filter = " ".join(str(location_filter or "").split()).casefold()
-    if region in {"local", "country"}:
-        if remote_places and is_remote and matches_selected_places(record, remote_places, include_description=True):
-            return True  # "Also remote jobs in my countries"
-        if selected_places:
-            return matches_selected_places(record, selected_places, radius_by_id=radius_by_id, include_description=is_remote)
-        return bool(location_filter) and (
-            location_filter in location_text or (is_remote and location_filter in posting_text)
-        )
-    if region == "region_remote":
-        if not is_remote:
-            return False
-        if selected_places:
-            return matches_selected_places(record, selected_places, radius_by_id=radius_by_id, include_description=True)
-        return not location_filter or location_filter in posting_text
-    if region == "worldwide_remote":
-        global_terms = ("worldwide", "world-wide", "global remote", "anywhere", "work from anywhere", "remote anywhere")
-        anywhere_terms = ("work from anywhere", "remote anywhere", "remote from anywhere", "anywhere in the world")
-        global_remote = any(term in posting_text for term in global_terms) and (is_remote or any(term in posting_text for term in anywhere_terms))
-        return global_remote and (not selected_places or matches_selected_places(record, selected_places, radius_by_id=radius_by_id, include_description=True))
-    return True
 
 
 def _match_summary(job: dict, evidence: dict) -> dict:

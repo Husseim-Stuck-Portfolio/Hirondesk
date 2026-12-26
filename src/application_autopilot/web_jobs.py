@@ -24,6 +24,7 @@ from application_autopilot.db import (
 from application_autopilot.deduplication import add_months, role_group_key, same_role
 from application_autopilot.rxresume_applications import RxResumeApplicationError, RxResumeApplicationsClient
 from application_autopilot.sources import SourceError, arbeitnow_job_record, hiringcafe_job_record
+from application_autopilot.discovery_scan import _preview_job  # moved there; other pages import it from here
 from application_autopilot.web_common import _stable_widget_key, _timestamp_date
 
 
@@ -254,33 +255,6 @@ def _mark_jobs_rejected(jobs: list[dict]) -> dict[str, object]:
         "rxresume_failed": sum(item["state"] == "failed" for item in results),
         "results": results,
     }
-
-
-def _preview_job(job: dict) -> dict:
-    source = str(job.get("source") or "")
-    if source == "arbeitnow":
-        return {
-            "title": job.get("title", ""),
-            "company": job.get("company_name", ""),
-            "location": job.get("location", ""),
-            "workplace_type": "Remote" if job.get("remote") else "",
-            "employment_type": job.get("job_types", ""),
-            "url": job.get("url", ""),
-            "description_text": job.get("description", ""),
-            "matched_search_terms": job.get("matched_search_terms", []),
-        }
-    if source == "hiringcafe":
-        return {
-            "title": job.get("title", ""),
-            "company": job.get("company", ""),
-            "location": job.get("location", ""),
-            "workplace_type": job.get("workplaceType", ""),
-            "employment_type": ", ".join(job.get("employmentTypes", [])) if isinstance(job.get("employmentTypes"), list) else "",
-            "url": job.get("applyUrl") or job.get("url") or "",
-            "description_text": job.get("description_text") or job.get("description") or "",
-            "matched_search_terms": job.get("matched_search_terms", []),
-        }
-    return job
 
 
 def _early_reapply_prompt(job: dict, namespace: str) -> None:

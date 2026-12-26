@@ -11,7 +11,7 @@ from urllib.parse import urlencode, urlsplit
 
 import streamlit as st
 
-from application_autopilot import job_portals, saved_for_later, web_pages
+from application_autopilot import discovery_scan, job_portals, saved_for_later, web_pages
 from application_autopilot.ai_job_extraction import JobExtractionError, extract_public_job_posting_with_ai
 from application_autopilot.ai_provider import provider_label, provider_status
 from application_autopilot.application_answers import parse_question_phrasings
@@ -38,7 +38,6 @@ from application_autopilot.location_search import (
     country_places,
     display_place,
     get_place,
-    place_aliases,
     place_label,
     place_options_for_countries,
     selected_places as resolve_selected_places,
@@ -52,16 +51,10 @@ from application_autopilot.search_preferences import (
     unique_phrases,
 )
 from application_autopilot.sources import (
-    BOARD_PROVIDERS,
     SourceError,
     arbeitnow_job_record,
-    arbeitnow_search_jobs,
-    englishjobs_search_jobs,
-    greenhouse_jobs,
     hiringcafe_job_details,
     hiringcafe_job_record,
-    hiringcafe_search_jobs,
-    public_job_feed,
     read_public_job_posting_page,
     scrape_job_posting_url,
 )
@@ -85,14 +78,13 @@ from application_autopilot.web_job_cards import (
     _move_jobs_to,
     _reapply_confirmed_keys,
     _reapply_key,
-    _record_matches_search,
     _render_job_card,
     _save_manual_job,
     _selected_jobs,
     _selection_key,
     _set_selection,
 )
-from application_autopilot.web_jobs import _preview_job
+from application_autopilot.discovery_scan import _preview_job
 from application_autopilot.web_progress import StepProgress
 from application_autopilot.web_search import (
     SEARCH_CONFIG,
@@ -384,76 +376,6 @@ def _saved_for_later_tab(all_jobs: list[dict], entries: dict[str, dict]) -> None
             finish(None, f"Deleted ({removed}):")
 
 
-def _scan_record_key(candidate: dict) -> str | None:
-    """The key that makes two scan results the same posting, or None for a result without a URL."""
-    url = str(_preview_job(candidate).get("url") or "")
-    if not url:
-        return None
-    if str(candidate.get("source") or "") == "englishjobs_de" and candidate.get("source_key"):
-        return f"englishjobs_de:{candidate['source_key']}"
-    try:
-        return canonicalize_url(url)
-    except ValueError:
-        return f"{candidate.get('source')}:{candidate.get('source_key') or candidate.get('id')}"
-
-
-def _merge_scan_record(results: dict[str, dict], candidate: dict, terms: list[str]) -> None:
-    url = str(_preview_job(candidate).get("url") or "")
-    key = _scan_record_key(candidate)
-    if key is None:
-        return
-    if key not in results:
-        item = dict(candidate)
-        item["matched_search_terms"] = list(candidate.get("matched_search_terms") or terms)
-        item["source_names"] = [str(candidate.get("source") or "")]
-        item["autopilot_sources"] = [{
-            "source": str(candidate.get("source") or ""),
-            "source_key": str(candidate.get("source_key") or candidate.get("id") or url),
-            "source_payload": candidate.get("source_payload") if isinstance(candidate.get("source_payload"), dict) else {},
-        }]
-        results[key] = item
-        return
-    existing = results[key]
-    existing["matched_search_terms"] = list(dict.fromkeys(existing.get("matched_search_terms", []) + terms))
-    source = str(candidate.get("source") or "")
-    if source and source not in existing.get("source_names", []):
-        existing["source_names"].append(source)
-    new_source = {
-        "source": source,
-        "source_key": str(candidate.get("source_key") or candidate.get("id") or url),
-        "source_payload": candidate.get("source_payload") if isinstance(candidate.get("source_payload"), dict) else {},
-    }
-    if new_source not in existing["autopilot_sources"]:
-        existing["autopilot_sources"].append(new_source)
-
-
-def _merge_scan_results(merged: dict[str, dict], records: list[dict]) -> int:
-    """Fold one phrase's results into the results so far; a posting found again keeps every phrase and
-    source that found it. Returns how many postings were new."""
-    new = 0
-    for record in records:
-        key = _scan_record_key(record)
-        if key is None:
-            continue
-        if key not in merged:
-            merged[key] = record
-            new += 1
-            continue
-        existing = merged[key]
-        existing["matched_search_terms"] = list(dict.fromkeys([*existing.get("matched_search_terms", []), *record.get("matched_search_terms", [])]))
-        for name in record.get("source_names", []):
-            if name not in existing.setdefault("source_names", []):
-                existing["source_names"].append(name)
-        for source in record.get("autopilot_sources", []):
-            if source not in existing.setdefault("autopilot_sources", []):
-                existing["autopilot_sources"].append(source)
-    return new
-
-
-# Sources searched once per phrase, and how many phrases each may take per scan (to stay polite to them).
-PHRASE_SOURCE_LIMITS = {"Arbeitnow public API": None, "HiringCafe read-only search": 5, "EnglishJobs.de public search": 12}
-
-
 def _run_scan_in_order(
     search_terms: list[str],
     region: str,
@@ -465,68 +387,38 @@ def _run_scan_in_order(
 ) -> list[dict]:
     """Search the phrases one after another, in the order shown. The roles found so far are kept after each
     phrase and listed below the button, so stopping (or leaving the page) keeps what was found."""
-    phrase_sources = {source for source in selected_sources if source in PHRASE_SOURCE_LIMITS}
-    whole_list_sources = selected_sources - phrase_sources
-    steps = (len(search_terms) if phrase_sources else 0) + (1 if whole_list_sources else 0)
-    merged: dict[str, dict] = {}
-    failures: list[str] = []
-    summary: list[str] = []
+    steps = discovery_scan.count_steps(search_terms, selected_sources)
     st.session_state["python_scan_progress"] = {"done": 0, "total": steps}
     stop_col, bar_col = st.columns([1, 5], vertical_alignment="center")
     stop_col.button("⏹ Stop", key="python_scan_stop", help="Stops after the current request. The roles found so far stay below.")
     bar = bar_col.progress(0.0, text="Starting the search…")
     live = st.empty()
 
-    def keep(done: int, found: list[dict], label: str) -> None:
-        new = _merge_scan_results(merged, found)
-        summary.append(f"{label}: {len(found)} found, {new} new, {len(found) - new} already found by an earlier phrase")
-        st.session_state["python_scan_results"] = list(merged.values())
-        st.session_state["python_scan_failures"] = list(failures)
-        st.session_state["python_scan_summary"] = list(summary)
-        st.session_state["python_scan_progress"] = {"done": done, "total": steps}
+    def step(done: int, total: int, text: str) -> None:
+        bar.progress(done / max(total, 1), text=text)
+
+    def keep(state: dict) -> None:
+        st.session_state["python_scan_results"] = state["results"]
+        st.session_state["python_scan_failures"] = state["failures"]
+        st.session_state["python_scan_summary"] = state["summary"]
+        st.session_state["python_scan_progress"] = {"done": state["done"], "total": state["total"]}
         with live.container():
-            st.caption(f"{len(merged)} unique role(s) so far, duplicates merged:")
+            st.caption(f"{len(state['results'])} unique role(s) so far, duplicates merged:")
             st.dataframe(
                 [{"Role": str(item.get("title") or ""), "Company": str(_preview_job(item).get("company") or ""),
-                  "Found by": ", ".join(item.get("matched_search_terms", []))} for item in merged.values()],
-                hide_index=True, width="stretch", height=min(38 + 35 * len(merged), 320),
+                  "Found by": ", ".join(item.get("matched_search_terms", []))} for item in state["results"]],
+                hide_index=True, width="stretch", height=min(38 + 35 * len(state["results"]), 320),
             )
 
-    done = 0
-    if phrase_sources:
-        for index, term in enumerate(search_terms):
-            sources = {source for source in phrase_sources if PHRASE_SOURCE_LIMITS[source] is None or index < PHRASE_SOURCE_LIMITS[source]}
-            bar.progress(done / max(steps, 1), text=f"Phrase {index + 1} of {len(search_terms)}: {term} · {len(merged)} unique role(s) so far")
-            found = _run_python_scan([term], region, sources, [], [], location_filter, **places) if sources else []
-            failures.extend(st.session_state.get("python_scan_failures", []) if sources else [])
-            done += 1
-            keep(done, found, term)
-        for source, limit in PHRASE_SOURCE_LIMITS.items():
-            if source in phrase_sources and limit is not None and len(search_terms) > limit:
-                failures.append(f"{source.split(' ')[0]} searched the first {limit} phrases only. To cover the others, tick only those and search again.")
-    if whole_list_sources:
-        bar.progress(done / max(steps, 1), text=f"Company boards and feeds · {len(merged)} unique role(s) so far")
-        found = _run_python_scan(search_terms, region, whole_list_sources, selected_boards, selected_feeds, location_filter, **places)
-        failures.extend(st.session_state.get("python_scan_failures", []))
-        done += 1
-        keep(done, found, "Company boards and feeds")
-    st.session_state["python_scan_failures"] = failures
-    bar.progress(1.0, text=f"Done · {len(merged)} unique role(s)")
-    return list(merged.values())
+    outcome = discovery_scan.scan_in_order(search_terms, region, selected_sources, selected_boards, selected_feeds, location_filter,
+                                           progress=_scan_progress, on_step=step, on_kept=keep, **places)
+    st.session_state["python_scan_failures"] = outcome["failures"]
+    bar.progress(1.0, text=f"Done · {len(outcome['results'])} unique role(s)")
+    return outcome["results"]
 
 
-def _location_query_variants(places: list[dict], fallback: str = "") -> list[str]:
-    if not places:
-        return [fallback] if fallback else [""]
-    variants: list[str] = []
-    seen: set[str] = set()
-    for place in places:
-        for alias in place_aliases(place)[:4]:
-            key = alias.casefold()
-            if len(alias.strip()) >= 3 and key not in seen:
-                seen.add(key)
-                variants.append(alias)
-    return variants or [fallback]
+def _scan_progress(total: int) -> StepProgress:
+    return StepProgress("Searching job sources", total, task="discover_scan_step")
 
 
 def _run_python_scan(
@@ -541,110 +433,12 @@ def _run_python_scan(
     radius_by_id: dict[str, int] | None = None,
     remote_places: list[dict] | None = None,
 ) -> list[dict]:
-    merged: dict[str, dict] = {}
-    failures: list[str] = []
-    selected_places = selected_places or []
-    radius_by_id = radius_by_id or {}
-    remote_places = remote_places or []
-    location_variants = _location_query_variants(selected_places, location_filter)
-    # Remote jobs in the chosen countries: let the source pre-filter keep postings naming the country
-    # in any of its languages ("Deutschland", "Germany"…); _record_matches_search decides precisely.
-    for country in remote_places:
-        location_variants += [alias for alias in place_aliases(country) if alias.casefold() not in {item.casefold() for item in location_variants}]
-    location_query = "; ".join(item for item in location_variants if item)
-    source_region = "region_remote" if selected_places and region == "worldwide_remote" else region
-    progress = StepProgress("Searching job sources", (
-        (len(search_terms) if "Arbeitnow public API" in selected_sources else 0)
-        + (len(selected_boards) if "Saved company boards" in selected_sources else 0)
-        + (len(selected_feeds) if "Configured public feeds" in selected_sources else 0)
-        + (len(search_terms[:5]) if "HiringCafe read-only search" in selected_sources else 0)
-        + (len(search_terms[:12]) if "EnglishJobs.de public search" in selected_sources else 0)
-    ), task="discover_scan_step")
-    if "Arbeitnow public API" in selected_sources:
-        for term in search_terms:
-            progress.advance(f"Arbeitnow · {term}")
-            try:
-                for item in arbeitnow_search_jobs(term, region=source_region, limit=25, location=location_query):
-                    preview = _preview_job({**item, "source": "arbeitnow"})
-                    if not _record_matches_search(
-                        preview, term, region, location_filter,
-                        selected_places=selected_places, radius_by_id=radius_by_id, remote_places=remote_places,
-                    ):
-                        continue
-                    item["source"] = "arbeitnow"
-                    item["source_key"] = str(item.get("slug") or "")
-                    item["matched_search_terms"] = [term]
-                    _merge_scan_record(merged, item, [term])
-            except (SourceError, ValueError) as exc:
-                failures.append(f"Arbeitnow · {term}: {exc}")
-    for board in selected_boards if "Saved company boards" in selected_sources else []:
-        provider = str(board.get("provider") or "")
-        slug = str(board.get("slug") or "")
-        progress.advance(str(board.get("company") or slug))
-        try:
-            fetch = BOARD_PROVIDERS.get(provider, greenhouse_jobs)
-            records = fetch(slug, company=str(board.get("company") or slug))
-            for record in records:
-                matched = [term for term in search_terms if _record_matches_search(
-                    record, term, region, location_filter,
-                    selected_places=selected_places, radius_by_id=radius_by_id, remote_places=remote_places,
-                )]
-                if matched:
-                    record["matched_search_terms"] = matched
-                    _merge_scan_record(merged, record, matched)
-        except (SourceError, ValueError) as exc:
-            failures.append(f"{board.get('company') or slug}: {exc}")
-    for feed in selected_feeds if "Configured public feeds" in selected_sources else []:
-        progress.advance(str(feed.get("name") or "Public feed"))
-        try:
-            feed_records = public_job_feed(str(feed.get("url") or ""), str(feed.get("name") or "Public job feed"))
-            for record in feed_records:
-                matches = [term for term in search_terms if _record_matches_search(
-                    record, term, region, location_filter,
-                    selected_places=selected_places, radius_by_id=radius_by_id, remote_places=remote_places,
-                )]
-                if matches:
-                    record["matched_search_terms"] = matches
-                    _merge_scan_record(merged, record, matches)
-        except (SourceError, ValueError) as exc:
-            failures.append(f"{feed.get('name') or 'Public feed'}: {exc}")
-    if "HiringCafe read-only search" in selected_sources:
-        for term in search_terms[:5]:
-            progress.advance(f"HiringCafe · {term}")
-            try:
-                hiringcafe_location = "; ".join(display_place(place) for place in [*selected_places, *remote_places]) or location_filter
-                for item in hiringcafe_search_jobs(term, limit=15, region=source_region, location=hiringcafe_location):
-                    preview = _preview_job({**item, "source": "hiringcafe"})
-                    if _record_matches_search(
-                        preview, term, region, location_filter,
-                        selected_places=selected_places, radius_by_id=radius_by_id, remote_places=remote_places,
-                    ):
-                        item["source"] = "hiringcafe"
-                        item["source_key"] = str(item.get("id") or "")
-                        item["matched_search_terms"] = [term]
-                        _merge_scan_record(merged, item, [term])
-            except (SourceError, ValueError) as exc:
-                failures.append(f"HiringCafe · {term}: {exc}")
-    if "EnglishJobs.de public search" in selected_sources:
-        selected_englishjobs_terms = search_terms[:12]
-        for term in selected_englishjobs_terms:
-            progress.advance(f"EnglishJobs.de · {term}")
-            try:
-                for item in englishjobs_search_jobs(term, region=region, limit=30):
-                    preview = _preview_job(item)
-                    if _record_matches_search(
-                        preview, term, region, location_filter,
-                        selected_places=selected_places, radius_by_id=radius_by_id, remote_places=remote_places,
-                    ):
-                        item["matched_search_terms"] = [term]
-                        _merge_scan_record(merged, item, [term])
-            except (SourceError, ValueError) as exc:
-                failures.append(f"EnglishJobs.de · {term}: {exc}")
-        if len(search_terms) > len(selected_englishjobs_terms):
-            failures.append("EnglishJobs.de runs at most 12 selected phrases per scan. Run another scan with different phrases selected to cover the rest.")
-    progress.finish()
+    results, failures = discovery_scan.scan_sources(
+        search_terms, region, selected_sources, selected_boards, selected_feeds, location_filter,
+        selected_places=selected_places, radius_by_id=radius_by_id, remote_places=remote_places, progress=_scan_progress,
+    )
     st.session_state["python_scan_failures"] = failures
-    return list(merged.values())
+    return results
 
 
 def _rxresume_news_sync() -> dict:
