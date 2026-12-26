@@ -101,6 +101,14 @@ def _parser() -> argparse.ArgumentParser:
     rx_schedule.add_argument("mode", choices=("install", "remove", "status"))
     rx_schedule.add_argument("--hours", type=int, default=3)
 
+    discover = commands.add_parser("discover", help="Discover jobs: the search queue")
+    discover_commands = discover.add_subparsers(dest="action", required=True)
+    discover_commands.add_parser("run-queue", help="Run every queued search, one after another, into the master list (what the schedule runs)")
+    discover_schedule = discover_commands.add_parser("schedule", help="Run the queue on chosen days at a set time, also while the dashboard is closed (macOS, Windows)")
+    discover_schedule.add_argument("mode", choices=("install", "remove", "status"))
+    discover_schedule.add_argument("--days", default="mon,tue,wed,thu,fri", help="Comma-separated: mon,tue,wed,thu,fri,sat,sun")
+    discover_schedule.add_argument("--at", default="08:00", help="Time of day, HH:MM")
+
     apply = commands.add_parser("apply", help="Prepare one application at a time in a visible browser")
     apply_commands = apply.add_subparsers(dest="action", required=True)
     profile = apply_commands.add_parser("profile", help="Set up or review private contact fields used for safe form prefill")
@@ -671,6 +679,29 @@ def _run(args: argparse.Namespace) -> int:
         return 0
     if args.group == "claude":
         return _claude_usage(args)
+
+    if args.group == "discover":
+        from application_autopilot import discovery_schedule
+
+        directory = database_path(args.data_dir).parent
+        if args.action == "schedule":
+            if args.mode == "install":
+                try:
+                    settings = discovery_schedule.install(args.days.split(","), args.at, directory, project_root=Path.cwd())
+                except RuntimeError as exc:
+                    print(f"Error: {exc}", file=sys.stderr)
+                    return 2
+            elif args.mode == "remove":
+                settings = discovery_schedule.remove(directory)
+            else:
+                settings = discovery_schedule.load_settings(directory)
+            print("Scheduled queue runs: " + (discovery_schedule.describe(settings["days"], settings["at"]) if settings["enabled"] else "off"))
+            return 0
+        outcome = discovery_schedule.run_headless(directory)
+        print(f"{outcome['searches']} search(es) · {outcome['found']} role(s) found · {outcome['new']} new on the master list")
+        for failure in outcome["failures"]:
+            print(f"- {failure}")
+        return 0
 
     if args.group == "rx" and args.action in {"pull", "schedule"}:
         import json as _json

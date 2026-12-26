@@ -5,13 +5,13 @@ from __future__ import annotations
 import html as html_lib
 import os
 import time
-from datetime import date
+from datetime import date, time as dt_time
 from types import SimpleNamespace
 from urllib.parse import urlencode, urlsplit
 
 import streamlit as st
 
-from application_autopilot import discovery_master, discovery_scan, job_portals, saved_for_later, web_pages
+from application_autopilot import discovery_master, discovery_scan, discovery_schedule, job_portals, saved_for_later, web_pages
 from application_autopilot.ai_job_extraction import JobExtractionError, extract_public_job_posting_with_ai
 from application_autopilot.ai_provider import provider_label, provider_status
 from application_autopilot.application_answers import parse_question_phrasings
@@ -456,6 +456,32 @@ def _search_queue_section() -> None:
             st.session_state["python_scan_failures"] = outcome["failures"]
             _log_event("Search queue run", source="Discover jobs", query=", ".join(item["name"] for item in searches),
                        outcome="completed", result_count=outcome["found"])
+            st.rerun()
+        _queue_schedule_settings()
+
+
+def _queue_schedule_settings() -> None:
+    """Turn scheduled queue runs on or off: chosen days at a set time, also while the dashboard is closed."""
+    settings = discovery_schedule.load_settings()
+    with st.expander("⏰ Run the queue on a schedule" + (f" · on, {discovery_schedule.describe(settings['days'], settings['at'])}" if settings["enabled"] else "")):
+        st.caption("Runs the queue on the days and at the time you choose, also while the dashboard is closed, as long as the computer is on "
+                   "(a Mac that slept runs it when it wakes). It sends the same searches as ▶ Run queue, without a click; new roles join the "
+                   "master list with 🆕. Nothing runs until you turn this on.")
+        days = st.multiselect("Days", list(discovery_schedule.DAYS), default=settings["days"], format_func=discovery_schedule.DAY_LABELS.get,
+                              key="discovery_schedule_days")
+        hours, minutes = discovery_schedule.parse_time(settings["at"])
+        at = st.time_input("Time", value=dt_time(hours, minutes), step=900, key="discovery_schedule_time")
+        turn_on, turn_off = st.columns(2)
+        if turn_on.button("Save schedule" if settings["enabled"] else "Turn on", type="primary", key="discovery_schedule_on",
+                          disabled=not days, width="stretch"):
+            try:
+                saved = discovery_schedule.install(days, at.strftime("%H:%M"), project_root=PROJECT_ROOT)
+                st.toast("Scheduled: " + discovery_schedule.describe(saved["days"], saved["at"]))
+                st.rerun()
+            except (RuntimeError, ValueError, OSError) as exc:
+                st.error(str(exc))
+        if settings["enabled"] and turn_off.button("Turn off", key="discovery_schedule_off", width="stretch"):
+            discovery_schedule.remove()
             st.rerun()
 
 
@@ -1088,6 +1114,9 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
     scan_progress = st.session_state.get("python_scan_progress") or {}
     if scan_progress and scan_progress.get("done", 0) < scan_progress.get("total", 0):
         st.info(f"The search stopped after {scan_progress['done']} of {scan_progress['total']} step(s). The roles found so far are below; press Run Python scan to search again.")
+    elif discovery_master.is_running(last_run):
+        st.info(f"{last_run.get('label')} is searching right now (started {str(last_run.get('started_at') or '')[11:16]} UTC). "
+                "The roles it finds join the master list as it goes; reload the page to see them.")
     elif last_run and not last_run.get("complete"):
         st.info(f"The last run ({last_run.get('label')}) stopped before the end. The roles it found are on the master list; run it again to finish.")
     if st.session_state.get("python_scan_summary"):

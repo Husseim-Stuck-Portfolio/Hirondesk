@@ -7,6 +7,7 @@ Some features inherently contact another service. The app must keep these action
 | Action | Data that leaves the computer | Control |
 |---|---|---|
 | Search a public job source | Search terms, selected location/scope, request metadata | User presses Run Python scan, or Run queue in Discover jobs (each queued search sends the same requests as its own scan, one search after another); source provider receives the request. |
+| Scheduled Discover searches | The same as searching a public job source: each queued search's terms, location/scope and request metadata | Off until the user turns the schedule on in Discover jobs (days and time) or runs `hirondesk discover schedule install`. It then runs the queue without a click on those days while the computer is on (macOS launchd, Windows Task Scheduler); **Turn off** removes it. |
 | Open an employer page or submit a form | Browser request data; an approved submission sends the user's form answers and documents to that employer | User opens the page and approves each submission. |
 | Use Claude Code for a structured AI task | The prompt and included selected text, which may contain job-posting text, candidate facts, answers, or documents | User invokes the task. **Claude Code sends prompts to an AI service for processing.** Review the included text first. |
 | Use a remote OpenAI-compatible AI endpoint | The selected prompt and text included in it; the API key is sent to the configured endpoint for authentication | Hirondesk sends a request only after the user starts an AI task. The endpoint provider's retention, privacy, and billing terms apply. |
@@ -31,7 +32,7 @@ No account is required for local job tracking, candidate profile editing, search
 
 For a strict offline workflow, import job postings and CV files from local files, choose a local-only AI service or keep AI off, disable external integrations, and do not open employer sites. Public-source searches and job applications cannot work without network requests. A localhost AI URL alone cannot guarantee that the model service will not relay requests elsewhere; check how that service is configured. Hirondesk does not claim that public searches or employer actions are offline.
 
-The local dashboard binds to 127.0.0.1. No Hirondesk-operated server receives user data, except the question wording a user chooses to share with the community. Background tracker polling is off by default in Hirondesk. Do not enable a schedule unless you understand that it contacts the configured tracker.
+The local dashboard binds to 127.0.0.1. No Hirondesk-operated server receives user data, except the question wording a user chooses to share with the community. Background tracker polling is off by default in Hirondesk. Scheduled Discover searches are off by default too. Do not enable a schedule unless you understand that it contacts the configured tracker.
 
 ## Review checklist for contributors
 
