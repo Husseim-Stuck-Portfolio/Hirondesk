@@ -143,17 +143,24 @@ def last_run(directory=None) -> dict | None:
     return runs[-1] if runs else None
 
 
+def is_running(run: dict | None) -> bool:
+    """A run outside the dashboard that is still searching."""
+    return bool(run) and not run.get("finished_at") and bool(run.get("pid")) and file_lock.process_alive(int(run["pid"]))
+
+
 def is_new(item: dict, run: dict | None) -> bool:
     """Found for the first time in the latest run."""
     return bool(run) and (item.get("discovery") or {}).get("first_run") == run.get("id")
 
 
-def start_run(label: str, directory=None) -> str:
+def start_run(label: str, directory=None, *, pid: int | None = None) -> str:
+    """Record the start of a run. A run outside the dashboard (the schedule) passes its process id, so the page
+    can tell a run that is still searching from one that stopped."""
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:4]
     with _locked(directory):
         master = load_master(directory)
         master["runs"].append({"id": run_id, "label": label, "started_at": _now(), "finished_at": "", "found": 0, "new": 0,
-                               "failures": [], "complete": False})
+                               "failures": [], "complete": False, "pid": int(pid or 0)})
         _save_master(master, directory)
     return run_id
 
@@ -217,12 +224,12 @@ def clear(directory=None) -> None:
 
 
 # ------------------------------------------------------------------ running the queue
-def run_queue(directory=None, *, progress=None, on_search=None, on_step=None, on_kept=None, label: str = "Search queue") -> dict:
+def run_queue(directory=None, *, progress=None, on_search=None, on_step=None, on_kept=None, label: str = "Search queue", pid: int | None = None) -> dict:
     """Run every queued search in order and add what each finds to the master list, phrase by phrase,
     so a run that stops keeps what it found. Callbacks let the dashboard show the run:
     on_search(index, count, search), on_step(done, total, text), on_kept(state)."""
     searches = load_queue(directory)
-    run_id = start_run(f"{label} · {len(searches)} search(es)", directory)
+    run_id = start_run(f"{label} · {len(searches)} search(es)", directory, pid=pid)
     failures: list[str] = []
     summary: list[str] = []
     found_keys: set[str] = set()
