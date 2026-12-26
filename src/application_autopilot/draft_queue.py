@@ -216,6 +216,17 @@ def _claim_next(directory=None) -> dict | None:
     return _mutate(directory, change)
 
 
+def _record_draft_duration(item: dict, directory=None) -> None:
+    """Remember how long one role took (drafting and review) so the queue can estimate the next one."""
+    from application_autopilot.progress_estimates import record_duration
+
+    try:
+        started = datetime.fromisoformat(str(item.get("started_at") or ""))
+    except ValueError:
+        return
+    record_duration("draft", (datetime.now(timezone.utc) - started).total_seconds(), _data_dir(directory))
+
+
 def _heartbeat(directory=None, pid: int | None = None, clear: bool = False) -> None:
     def change(state):
         state["worker"] = {} if clear else {"pid": pid or os.getpid(), "heartbeat": time.time()}
@@ -410,6 +421,8 @@ def run_worker(directory=None, max_items: int | None = None) -> int:
                     if item.get("mode") != "rewrite":
                         _mark_preparing(item["job_id"], directory)
                     quality = review_item(item, directory)
+                    if item.get("mode") != "rewrite" and not quality.get("limit"):
+                        _record_draft_duration(item, directory)
                     if quality.get("limit"):
                         set_paused(True, "Claude plan limit reached during the review/humanize pass", directory)
                         break

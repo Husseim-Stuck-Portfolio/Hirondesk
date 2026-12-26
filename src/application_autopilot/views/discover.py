@@ -93,6 +93,7 @@ from application_autopilot.web_job_cards import (
     _set_selection,
 )
 from application_autopilot.web_jobs import _preview_job
+from application_autopilot.web_progress import StepProgress
 from application_autopilot.web_search import (
     SEARCH_CONFIG,
     _built_in_search_keywords,
@@ -552,8 +553,16 @@ def _run_python_scan(
         location_variants += [alias for alias in place_aliases(country) if alias.casefold() not in {item.casefold() for item in location_variants}]
     location_query = "; ".join(item for item in location_variants if item)
     source_region = "region_remote" if selected_places and region == "worldwide_remote" else region
+    progress = StepProgress("Searching job sources", (
+        (len(search_terms) if "Arbeitnow public API" in selected_sources else 0)
+        + (len(selected_boards) if "Saved company boards" in selected_sources else 0)
+        + (len(selected_feeds) if "Configured public feeds" in selected_sources else 0)
+        + (len(search_terms[:5]) if "HiringCafe read-only search" in selected_sources else 0)
+        + (len(search_terms[:12]) if "EnglishJobs.de public search" in selected_sources else 0)
+    ), task="discover_scan_step")
     if "Arbeitnow public API" in selected_sources:
         for term in search_terms:
+            progress.advance(f"Arbeitnow · {term}")
             try:
                 for item in arbeitnow_search_jobs(term, region=source_region, limit=25, location=location_query):
                     preview = _preview_job({**item, "source": "arbeitnow"})
@@ -571,6 +580,7 @@ def _run_python_scan(
     for board in selected_boards if "Saved company boards" in selected_sources else []:
         provider = str(board.get("provider") or "")
         slug = str(board.get("slug") or "")
+        progress.advance(str(board.get("company") or slug))
         try:
             fetch = BOARD_PROVIDERS.get(provider, greenhouse_jobs)
             records = fetch(slug, company=str(board.get("company") or slug))
@@ -585,6 +595,7 @@ def _run_python_scan(
         except (SourceError, ValueError) as exc:
             failures.append(f"{board.get('company') or slug}: {exc}")
     for feed in selected_feeds if "Configured public feeds" in selected_sources else []:
+        progress.advance(str(feed.get("name") or "Public feed"))
         try:
             feed_records = public_job_feed(str(feed.get("url") or ""), str(feed.get("name") or "Public job feed"))
             for record in feed_records:
@@ -599,6 +610,7 @@ def _run_python_scan(
             failures.append(f"{feed.get('name') or 'Public feed'}: {exc}")
     if "HiringCafe read-only search" in selected_sources:
         for term in search_terms[:5]:
+            progress.advance(f"HiringCafe · {term}")
             try:
                 hiringcafe_location = "; ".join(display_place(place) for place in [*selected_places, *remote_places]) or location_filter
                 for item in hiringcafe_search_jobs(term, limit=15, region=source_region, location=hiringcafe_location):
@@ -616,6 +628,7 @@ def _run_python_scan(
     if "EnglishJobs.de public search" in selected_sources:
         selected_englishjobs_terms = search_terms[:12]
         for term in selected_englishjobs_terms:
+            progress.advance(f"EnglishJobs.de · {term}")
             try:
                 for item in englishjobs_search_jobs(term, region=region, limit=30):
                     preview = _preview_job(item)
@@ -629,6 +642,7 @@ def _run_python_scan(
                 failures.append(f"EnglishJobs.de · {term}: {exc}")
         if len(search_terms) > len(selected_englishjobs_terms):
             failures.append("EnglishJobs.de runs at most 12 selected phrases per scan. Run another scan with different phrases selected to cover the rest.")
+    progress.finish()
     st.session_state["python_scan_failures"] = failures
     return list(merged.values())
 
@@ -1388,6 +1402,7 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
             batch_failures: dict[str, str] = {}
             current_batch = list(pending_urls[:15])
             with st.status(f"Python and {ai_provider_name} are processing {len(current_batch)} job posting(s)…", expanded=True) as scrape_status:
+                progress = StepProgress("Reading and extracting postings", len(current_batch), task="discover_ai_extract_step")
                 for index, posting_url in enumerate(current_batch, start=1):
                     if index > 1:
                         time.sleep(2)
@@ -1397,11 +1412,13 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
                     except ValueError:
                         pass
                     scrape_status.update(label=f"Reading page {index}/{len(current_batch)} · {host}")
+                    progress.advance(host)
                     try:
                         page = read_public_job_posting_page(posting_url)
                         batch_records.append(extract_public_job_posting_with_ai(page, provider_key=ai_provider))
                     except (SourceError, JobExtractionError, ValueError) as exc:
                         batch_failures[posting_url] = f"{host}: {exc}"
+                progress.finish()
                 scrape_status.update(
                     label=f"Processed {len(current_batch)} link(s): {len(batch_records)} extracted, {len(batch_failures)} need review",
                     state="complete",
@@ -1446,6 +1463,7 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
             batch_failures: dict[str, str] = {}
             current_batch = list(pending_urls[:15])
             with st.status(f"Python is reading {len(current_batch)} public page(s)…", expanded=True) as scrape_status:
+                progress = StepProgress("Reading public pages", len(current_batch), task="discover_read_page_step")
                 for index, posting_url in enumerate(current_batch, start=1):
                     host = "Invalid URL"
                     try:
@@ -1453,10 +1471,12 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
                     except ValueError:
                         pass
                     scrape_status.update(label=f"Reading page {index}/{len(current_batch)} · {host}")
+                    progress.advance(host)
                     try:
                         batch_records.append(scrape_job_posting_url(posting_url))
                     except (SourceError, ValueError) as exc:
                         batch_failures[posting_url] = f"{host}: {exc}"
+                progress.finish()
                 scrape_status.update(
                     label=f"Processed {len(current_batch)} link(s): {len(batch_records)} extracted, {len(batch_failures)} need review",
                     state="complete",

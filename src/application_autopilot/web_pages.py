@@ -3012,6 +3012,9 @@ def draft_queue_monitor(ctx) -> None:
             order = f"#{queued_ids.index(item['id']) + 1} " if item["id"] in queued_ids else ""
             left.markdown(ui.pill(labels.get(item["status"], item["status"]), tones.get(item["status"], "grey")) + (ui.pill("Humanizer rewrite", "violet", "✍️") if item.get("mode") == "rewrite" else "") + f" **{order}{ui.esc(item['title'])}** · {ui.esc(item['company'])} "
                           + f"<small style='color:#627d98'>{ui.esc(item['language'])} · {ui.esc(item['angle'])}" + (" · approved" if item.get("approved_at") else "") + "</small>", unsafe_allow_html=True)
+            if item["status"] in {"running", "reviewing"} and item.get("started_at"):
+                with left:
+                    _draft_progress(item, data_dir)
             if item.get("error"):
                 left.caption(item["error"][:300])
             if item.get("review_summary"):
@@ -3328,6 +3331,18 @@ def _age_label(moment: datetime | None) -> tuple[str, str]:
     return text, tone
 
 
+def _draft_progress(item: dict, data_dir) -> None:
+    from datetime import datetime as _datetime
+
+    from application_autopilot.web_progress import elapsed_progress
+
+    try:
+        started = _datetime.fromisoformat(str(item["started_at"])).timestamp()
+    except ValueError:
+        return
+    elapsed_progress("Drafting and reviewing" if item["status"] == "reviewing" else "Drafting", started, "draft", data_dir, unit="drafts")
+
+
 def drafts_review(ctx, jobs: list[dict]) -> None:
     st.markdown("### 3 · Review and approve drafts")
     states = doc_states(jobs)
@@ -3482,6 +3497,10 @@ def live_session_panel(ctx) -> None:
         head.markdown(f"### 🚀 Live application session {ui.pill(label, tone)}", unsafe_allow_html=True)
         if session.get("current_title"):
             head.caption(f"{session.get('current_title')}{position}")
+        if alive and session.get("position") and session.get("total"):
+            total, current = max(int(session["total"]), 1), int(session["position"])
+            doing = {"running": "working in the browser", "starting": "starting", "waiting": "waiting for you"}.get(status, str(status))
+            st.progress(min((current - 1) / total, 1.0), text=f"Role {current} of {total} · {doing}")
         fill, check, next_col, submit_col, applied_col = st.columns(5, vertical_alignment="center")
         if alive and fill.button("✨ Autofill this page now", key="session_autofill", type="primary", width="stretch",
                                  help="Fills the form that is open in the browser right now: your details, approved answers and the CV/letter uploads. Use it whenever you reached the right page."):
