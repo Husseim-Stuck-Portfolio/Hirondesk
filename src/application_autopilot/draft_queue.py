@@ -561,6 +561,29 @@ def latest_drafts(job_id: int, directory=None) -> dict:
     return {}
 
 
+def discard_drafts(job_id: int, directory=None) -> int:
+    """Take this role's CV and letter drafts off Review and approve without deleting them.
+
+    In every workspace of the role they move to `drafts/discarded/<time>/`, so older drafts do not take
+    their place. Approved PDFs and the job stay. Returns how many files were moved."""
+    base = _data_dir(directory) / "claude_workspaces" / f"job-{int(job_id)}"
+    if not base.is_dir():
+        return 0
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    moved = 0
+    for workspace in (path for path in base.iterdir() if path.is_dir()):
+        drafts = workspace / "drafts"
+        files = [path for path in drafts.glob("*.md") if path.name.startswith(("Resume_", "Lebenslauf_", "Motivation_letter_", "Anschreiben_"))]
+        if not files:
+            continue
+        target = drafts / "discarded" / stamp
+        target.mkdir(parents=True, exist_ok=True)
+        for path in files:
+            path.replace(target / path.name)
+            moved += 1
+    return moved
+
+
 def document_state(job_id: int, directory=None, queue: dict | None = None) -> dict:
     """Readiness mark for one job: queued → drafting → drafts to review → ready."""
     queue = queue if queue is not None else load_queue(directory)
