@@ -79,6 +79,8 @@ class BarTests(unittest.TestCase):
                 "from application_autopilot.web_progress import StepProgress\n"
                 f"progress = StepProgress('Searching job sources', 3, task='demo', directory={folder!r})\n"
                 "progress.advance('Arbeitnow · Data Analyst')\n"
+                "import time\n"
+                "time.sleep(0.1)  # longer than one tick of the Windows clock, so the step takes measurable time\n"
                 "import streamlit as st\n"
                 "st.session_state['text'] = progress.text('Arbeitnow · Data Analyst')\n"
                 "progress.finish()\n",
