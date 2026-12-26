@@ -383,18 +383,24 @@ def _saved_for_later_tab(all_jobs: list[dict], entries: dict[str, dict]) -> None
             finish(None, f"Deleted ({removed}):")
 
 
-def _merge_scan_record(results: dict[str, dict], candidate: dict, terms: list[str]) -> None:
-    preview = _preview_job(candidate)
-    url = str(preview.get("url") or "")
+def _scan_record_key(candidate: dict) -> str | None:
+    """The key that makes two scan results the same posting, or None for a result without a URL."""
+    url = str(_preview_job(candidate).get("url") or "")
     if not url:
-        return
+        return None
     if str(candidate.get("source") or "") == "englishjobs_de" and candidate.get("source_key"):
-        key = f"englishjobs_de:{candidate['source_key']}"
-    else:
-        try:
-            key = canonicalize_url(url)
-        except ValueError:
-            key = f"{candidate.get('source')}:{candidate.get('source_key') or candidate.get('id')}"
+        return f"englishjobs_de:{candidate['source_key']}"
+    try:
+        return canonicalize_url(url)
+    except ValueError:
+        return f"{candidate.get('source')}:{candidate.get('source_key') or candidate.get('id')}"
+
+
+def _merge_scan_record(results: dict[str, dict], candidate: dict, terms: list[str]) -> None:
+    url = str(_preview_job(candidate).get("url") or "")
+    key = _scan_record_key(candidate)
+    if key is None:
+        return
     if key not in results:
         item = dict(candidate)
         item["matched_search_terms"] = list(candidate.get("matched_search_terms") or terms)
@@ -418,6 +424,94 @@ def _merge_scan_record(results: dict[str, dict], candidate: dict, terms: list[st
     }
     if new_source not in existing["autopilot_sources"]:
         existing["autopilot_sources"].append(new_source)
+
+
+def _merge_scan_results(merged: dict[str, dict], records: list[dict]) -> int:
+    """Fold one phrase's results into the results so far; a posting found again keeps every phrase and
+    source that found it. Returns how many postings were new."""
+    new = 0
+    for record in records:
+        key = _scan_record_key(record)
+        if key is None:
+            continue
+        if key not in merged:
+            merged[key] = record
+            new += 1
+            continue
+        existing = merged[key]
+        existing["matched_search_terms"] = list(dict.fromkeys([*existing.get("matched_search_terms", []), *record.get("matched_search_terms", [])]))
+        for name in record.get("source_names", []):
+            if name not in existing.setdefault("source_names", []):
+                existing["source_names"].append(name)
+        for source in record.get("autopilot_sources", []):
+            if source not in existing.setdefault("autopilot_sources", []):
+                existing["autopilot_sources"].append(source)
+    return new
+
+
+# Sources searched once per phrase, and how many phrases each may take per scan (to stay polite to them).
+PHRASE_SOURCE_LIMITS = {"Arbeitnow public API": None, "HiringCafe read-only search": 5, "EnglishJobs.de public search": 12}
+
+
+def _run_scan_in_order(
+    search_terms: list[str],
+    region: str,
+    selected_sources: set[str],
+    selected_boards: list[dict],
+    selected_feeds: list[dict],
+    location_filter: str = "",
+    **places,
+) -> list[dict]:
+    """Search the phrases one after another, in the order shown. The roles found so far are kept after each
+    phrase and listed below the button, so stopping (or leaving the page) keeps what was found."""
+    phrase_sources = {source for source in selected_sources if source in PHRASE_SOURCE_LIMITS}
+    whole_list_sources = selected_sources - phrase_sources
+    steps = (len(search_terms) if phrase_sources else 0) + (1 if whole_list_sources else 0)
+    merged: dict[str, dict] = {}
+    failures: list[str] = []
+    summary: list[str] = []
+    st.session_state["python_scan_progress"] = {"done": 0, "total": steps}
+    stop_col, bar_col = st.columns([1, 5], vertical_alignment="center")
+    stop_col.button("⏹ Stop", key="python_scan_stop", help="Stops after the current request. The roles found so far stay below.")
+    bar = bar_col.progress(0.0, text="Starting the search…")
+    live = st.empty()
+
+    def keep(done: int, found: list[dict], label: str) -> None:
+        new = _merge_scan_results(merged, found)
+        summary.append(f"{label}: {len(found)} found, {new} new, {len(found) - new} already found by an earlier phrase")
+        st.session_state["python_scan_results"] = list(merged.values())
+        st.session_state["python_scan_failures"] = list(failures)
+        st.session_state["python_scan_summary"] = list(summary)
+        st.session_state["python_scan_progress"] = {"done": done, "total": steps}
+        with live.container():
+            st.caption(f"{len(merged)} unique role(s) so far, duplicates merged:")
+            st.dataframe(
+                [{"Role": str(item.get("title") or ""), "Company": str(_preview_job(item).get("company") or ""),
+                  "Found by": ", ".join(item.get("matched_search_terms", []))} for item in merged.values()],
+                hide_index=True, width="stretch", height=min(38 + 35 * len(merged), 320),
+            )
+
+    done = 0
+    if phrase_sources:
+        for index, term in enumerate(search_terms):
+            sources = {source for source in phrase_sources if PHRASE_SOURCE_LIMITS[source] is None or index < PHRASE_SOURCE_LIMITS[source]}
+            bar.progress(done / max(steps, 1), text=f"Phrase {index + 1} of {len(search_terms)}: {term} · {len(merged)} unique role(s) so far")
+            found = _run_python_scan([term], region, sources, [], [], location_filter, **places) if sources else []
+            failures.extend(st.session_state.get("python_scan_failures", []) if sources else [])
+            done += 1
+            keep(done, found, term)
+        for source, limit in PHRASE_SOURCE_LIMITS.items():
+            if source in phrase_sources and limit is not None and len(search_terms) > limit:
+                failures.append(f"{source.split(' ')[0]} searched the first {limit} phrases only. To cover the others, tick only those and search again.")
+    if whole_list_sources:
+        bar.progress(done / max(steps, 1), text=f"Company boards and feeds · {len(merged)} unique role(s) so far")
+        found = _run_python_scan(search_terms, region, whole_list_sources, selected_boards, selected_feeds, location_filter, **places)
+        failures.extend(st.session_state.get("python_scan_failures", []))
+        done += 1
+        keep(done, found, "Company boards and feeds")
+    st.session_state["python_scan_failures"] = failures
+    bar.progress(1.0, text=f"Done · {len(merged)} unique role(s)")
+    return list(merged.values())
 
 
 def _location_query_variants(places: list[dict], fallback: str = "") -> list[str]:
@@ -1061,7 +1155,7 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
 
     scan_col, scan_help = st.columns([1, 3], vertical_alignment="center")
     if scan_col.button("Run Python scan", type="primary", disabled=not selected_terms or not chosen_sources or (needs_location and not selected_places), width="stretch"):
-        st.session_state["python_scan_results"] = _run_python_scan(
+        st.session_state["python_scan_results"] = _run_scan_in_order(
             selected_terms, region, chosen_sources, selected_boards, selected_feeds, location_filter,
             selected_places=selected_places, radius_by_id=current_radius_by_id, remote_places=remote_places,
         )
@@ -1075,10 +1169,17 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
             result_count=len(st.session_state["python_scan_results"]),
         )
         st.rerun()
-    scan_help.caption("Runs only when you press the button. Public APIs and configured company boards are queried by Python; job listings stay local until you choose a destination.")
+    scan_help.caption("Runs only when you press the button. Searches the ticked phrases one after another, in the order shown, and lists the roles below as they are found. Public APIs and configured company boards are queried by Python; job listings stay local until you choose a destination.")
 
     results = st.session_state.get("python_scan_results", [])
     failures = st.session_state.get("python_scan_failures", [])
+    scan_progress = st.session_state.get("python_scan_progress") or {}
+    if scan_progress and scan_progress.get("done", 0) < scan_progress.get("total", 0):
+        st.info(f"The search stopped after {scan_progress['done']} of {scan_progress['total']} step(s). The roles found so far are below; press Run Python scan to search again.")
+    if st.session_state.get("python_scan_summary"):
+        with st.expander("Results per phrase"):
+            for line in st.session_state["python_scan_summary"]:
+                st.write(line)
     if failures:
         with st.expander(f"{len(failures)} source warning(s)"):
             for failure in failures:
