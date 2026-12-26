@@ -3875,6 +3875,13 @@ def apply_now_page(ctx, jobs: list[dict]) -> None:
     _chrome_bar("apply_now")
     _ai_check_settings()
     _uncertain_section(ctx, jobs)
+    failed_runs = [key for key, entry in progress.items() if entry.get("state") in sessions.FAILED_STATES]
+    if failed_runs and st.button(f"🗑 Clear failed runs ({len(failed_runs)})", key="apply_clear_failed", disabled=bool(session.get("alive")),
+                                 help="Forgets the runs that stopped, failed, were skipped or paused, so those roles show as ready again. "
+                                      "The roles, documents and Reactive Resume entries stay. Runs that may have been submitted are kept."):
+        cleared = sessions.clear_failed(data_dir)
+        st.toast(f"Cleared {cleared} failed run(s).")
+        st.rerun()
     if not ready:
         st.info("No role is ready yet. Draft and approve documents in Application desk; approved roles appear here automatically.")
         _go_button(ctx, "Open Application desk", "Application desk", key="apply_now_desk", primary=True)
@@ -3922,6 +3929,11 @@ def apply_now_page(ctx, jobs: list[dict]) -> None:
                 st.caption(f"📄 {documents['resume'].name if documents['resume'] else '—'} · 📄 {documents['letter'].name if documents['letter'] else '—'}")
                 if entry and entry.get("state") in {"error", "uncertain", "skipped", "paused_questions"} and entry.get("message"):
                     (st.error if entry["state"] == "error" else st.warning)(f"{entry.get('updated_at', '')[:16].replace('T', ' ')} · {entry['message']}")
+                if entry and entry.get("state") in sessions.FAILED_STATES and st.button(
+                        "🗑 Clear this run", key=f"apply_clear_{job_id}", disabled=bool(session.get("alive")),
+                        help="Forgets this run's result; the role, its documents and its tracker entry stay."):
+                    sessions.clear_failed(data_dir, job_ids=[job_id])
+                    st.rerun()
             with actions:
                 row1 = st.columns(2)
                 busy = bool(session.get("alive"))

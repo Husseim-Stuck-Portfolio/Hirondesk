@@ -25,6 +25,7 @@ Notable project changes are recorded here. Each version is published as a GitHub
 - **Added** permanent deletion in the Answer library: delete questions with their answers and translations, and application forms and the community never add that wording again (can be undone with "Allow deleted questions to come back"). Questions shorter than 5 characters are deleted automatically unless they have an approved answer, unticked questions can be marked "never share", and the translation queue now translates paired rows into English as well as German.
 - **Fixed** Apply now showing "Session ended unexpectedly" on a new installation, before any application session was started.
 - **Added** 🗑 Remove these drafts in Review and approve, for drafts that did not work out. The role leaves the list; its drafts move to a discarded folder in the role's workspace and nothing is deleted. Approved PDFs stay, and Re-draft this role still works.
+- **Added** 🗑 Clear failed runs on Apply now, and 🗑 Clear this run on each role, to forget runs that stopped, failed, were skipped or paused. The roles, their documents and tracker entries stay; runs that may have been submitted are kept.
 
 ## 0.2.4 — 2026-12-09
 
