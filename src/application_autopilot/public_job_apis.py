@@ -42,6 +42,9 @@ EURES_JOB_URL = "https://europa.eu/eures/portal/jv-se/jv-details/"
 HIMALAYAS_SEARCH_URL = "https://himalayas.app/jobs/api/search"
 JOBICY_API_URL = "https://jobicy.com/api/v2/remote-jobs"
 JOBICY_CACHE_SECONDS = 3600  # Jobicy asks for only a few requests a day
+EURES_REQUEST_GAP_SECONDS = 10  # europa.eu's robots.txt asks every visitor for 10 seconds between requests
+_EURES_LAST_REQUEST = [0.0]
+_sleep = time.sleep
 WORKABLE_SEARCH_URL = "https://jobs.workable.com/api/v1/jobs"
 REMOTEOK_API_URL = "https://remoteok.com/api"
 WORKING_NOMADS_API_URL = "https://www.workingnomads.com/api/exposed_jobs/"
@@ -319,16 +322,21 @@ def _from_epoch(value: object, *, milliseconds: bool = False) -> str:
     return datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def eures_search_jobs(query: str, *, country_codes: list[str] | None = None, limit: int = 50) -> list[dict]:
+def eures_search_jobs(query: str, *, country_codes: list[str] | None = None, limit: int = 25) -> list[dict]:
     """Search EURES, the EU job portal, for one phrase in these countries (empty: all EURES countries)."""
     body = {
-        "resultsPerPage": max(10, min(int(limit), 50)), "page": 1, "sortSearch": "BEST_MATCH",
+        # Best-match sorting takes at most 25 per page: with 50, EURES answers HTTP 400 (RESOURCE_UNAVAILABLE).
+        "resultsPerPage": max(10, min(int(limit), 25)), "page": 1, "sortSearch": "BEST_MATCH",
         "keywords": [{"keyword": _search_text(query, "EURES"), "specificSearchCode": "EVERYWHERE"}],
         "publicationPeriod": None, "occupationUris": [], "skillUris": [], "requiredExperienceCodes": [],
         "positionScheduleCodes": [], "sectorCodes": [], "educationAndQualificationLevelCodes": [],
         "positionOfferingCodes": [], "locationCodes": sorted({code.casefold() for code in country_codes or [] if code.upper() in EURES_COUNTRIES}),
         "euresFlagCodes": [], "otherBenefitsCodes": [], "requiredLanguages": [], "minNumberPost": None, "sessionId": "hirondesk",
     }
+    wait = EURES_REQUEST_GAP_SECONDS - (time.monotonic() - _EURES_LAST_REQUEST[0])
+    if wait > 0:
+        _sleep(wait)
+    _EURES_LAST_REQUEST[0] = time.monotonic()
     data = _request_json(EURES_SEARCH_URL, "EURES", body=body)
     if not isinstance(data, dict) or not isinstance(data.get("jvs"), list):
         raise SourceError("EURES returned an unexpected format.")
@@ -737,7 +745,8 @@ PUBLIC_SOURCES: tuple[PublicSource, ...] = (
                  "Swiss IT jobs. Searches the whole site for each phrase.",
                  phrase_limit=12, search=ictjobs_scan),
     PublicSource("EURES (Europe)", "scan_source_eures", "Europe",
-                 "The EU job portal: public employment services of the EU, EEA and Switzerland, Luxembourg included. Searches the countries you chose.",
+                 "The EU job portal: public employment services of the EU, EEA and Switzerland, Luxembourg included. "
+                 "Searches the countries you chose, one phrase every 10 seconds as the portal asks.",
                  phrase_limit=12, search=eures_scan),
     PublicSource("Workable job search (Europe)", "scan_source_workable", "Europe",
                  "Jobs of companies that hire through Workable. Searches near the places you chose (up to 3).",

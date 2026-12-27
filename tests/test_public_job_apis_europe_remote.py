@@ -86,6 +86,22 @@ class FakeRequests:
 class EuropeRemoteSourceTests(unittest.TestCase):
     def setUp(self):
         apis._LIST_CACHE.clear()
+        apis._EURES_LAST_REQUEST[0] = 0.0
+        self.waits: list[float] = []
+        sleeping = mock.patch.object(apis, "_sleep", self.waits.append)
+        sleeping.start()
+        self.addCleanup(sleeping.stop)
+
+    def test_eures_waits_10_seconds_between_requests(self):
+        clock = [1000.0]
+        with mock.patch.object(apis, "_request_json", FakeRequests()), mock.patch.object(apis.time, "monotonic", lambda: clock[0]):
+            apis.eures_search_jobs("Data Analyst", country_codes=["LU"])
+            clock[0] += 3
+            apis.eures_search_jobs("BI Analyst", country_codes=["LU"])
+            clock[0] += 20
+            apis.eures_search_jobs("Data Engineer", country_codes=["LU"])
+        # europa.eu's robots.txt asks every visitor for 10 seconds between requests.
+        self.assertEqual(self.waits, [7.0])
 
     def test_eures_searches_the_chosen_countries_and_prefers_english(self):
         fake = FakeRequests()
@@ -93,7 +109,8 @@ class EuropeRemoteSourceTests(unittest.TestCase):
             records = apis.eures_scan("Data Analyst", selected_places=[LUXEMBOURG, ZURICH, NEW_YORK], radius_by_id={}, remote_places=[])
             skipped = apis.eures_scan("Data Analyst", selected_places=[NEW_YORK], radius_by_id={}, remote_places=[])
         self.assertEqual(fake.calls[0]["body"]["locationCodes"], ["ch", "lu"])  # New York is not a EURES country
-        self.assertEqual(fake.calls[0]["body"]["resultsPerPage"], 50)
+        # EURES answers HTTP 400 (RESOURCE_UNAVAILABLE) to best-match sorting with 50 per page; 25 works.
+        self.assertEqual((fake.calls[0]["body"]["sortSearch"], fake.calls[0]["body"]["resultsPerPage"]), ("BEST_MATCH", 25))
         self.assertEqual(len(fake.calls), 1)
         self.assertEqual(skipped, [])
         record = records[0]
