@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from application_autopilot.db import canonicalize_url
 from application_autopilot.location_search import display_place, matches_selected_places, place_aliases
+from application_autopilot.public_job_apis import PUBLIC_SOURCES
 from application_autopilot.sources import (
     BOARD_PROVIDERS,
     SourceError,
@@ -174,6 +175,7 @@ def _merge_scan_results(merged: dict[str, dict], records: list[dict]) -> int:
 
 # Sources searched once per phrase, and how many phrases each may take per scan (to stay polite to them).
 PHRASE_SOURCE_LIMITS = {"Arbeitnow public API": None, "HiringCafe read-only search": 5, "EnglishJobs.de public search": 12}
+PHRASE_SOURCE_LIMITS.update({source.label: source.phrase_limit for source in PUBLIC_SOURCES if source.search})
 
 
 def scan_in_order(
@@ -287,6 +289,8 @@ def scan_sources(
         + (len(selected_feeds) if "Configured public feeds" in selected_sources else 0)
         + (len(search_terms[:5]) if "HiringCafe read-only search" in selected_sources else 0)
         + (len(search_terms[:12]) if "EnglishJobs.de public search" in selected_sources else 0)
+        + sum(len(search_terms[:source.phrase_limit] if source.search and source.phrase_limit else search_terms) if source.search else 1
+              for source in PUBLIC_SOURCES if source.label in selected_sources)
     ))
     if "Arbeitnow public API" in selected_sources:
         for term in search_terms:
@@ -370,5 +374,43 @@ def scan_sources(
                 failures.append(f"EnglishJobs.de · {term}: {exc}")
         if len(search_terms) > len(selected_englishjobs_terms):
             failures.append("EnglishJobs.de runs at most 12 selected phrases per scan. Run another scan with different phrases selected to cover the rest.")
+    for source in PUBLIC_SOURCES:
+        if source.label not in selected_sources:
+            continue
+        name = source.label.split(" (")[0]
+        if source.search:
+            terms = search_terms[:source.phrase_limit] if source.phrase_limit else search_terms
+            for term in terms:
+                progress.advance(f"{name} · {term}")
+                try:
+                    records = source.search(term, selected_places=selected_places, radius_by_id=radius_by_id,
+                                            remote_places=remote_places, location_filter=location_filter)
+                except (SourceError, ValueError) as exc:
+                    failures.append(f"{name} · {term}: {exc}")
+                    continue
+                for record in records:
+                    if _record_matches_search(
+                        record, term, region, location_filter,
+                        selected_places=selected_places, radius_by_id=radius_by_id, remote_places=remote_places,
+                    ):
+                        record["matched_search_terms"] = [term]
+                        _merge_scan_record(merged, record, [term])
+            if len(search_terms) > len(terms):
+                failures.append(f"{name} searched the first {len(terms)} phrases only. To cover the others, tick only those and search again.")
+        elif source.fetch_all:
+            progress.advance(name)
+            try:
+                records = source.fetch_all()
+            except (SourceError, ValueError) as exc:
+                failures.append(f"{name}: {exc}")
+                continue
+            for record in records:
+                matched = [term for term in search_terms if _record_matches_search(
+                    record, term, region, location_filter,
+                    selected_places=selected_places, radius_by_id=radius_by_id, remote_places=remote_places,
+                )]
+                if matched:
+                    record["matched_search_terms"] = matched
+                    _merge_scan_record(merged, record, matched)
     progress.finish()
     return list(merged.values()), failures
