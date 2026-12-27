@@ -799,22 +799,20 @@ def _role_families_editor(settings: dict) -> None:
     families = load_role_families()
     family_by_id = {str(item["id"]): item for item in families}
     previous_families = [item for item in settings.get("selected_role_families", []) if item in family_by_id]
-    label = f"👥 Job families · {len(previous_families)} in your search" if previous_families else "👥 Job families · pick the kinds of roles you want"
-    with st.expander(label, expanded=False):
-        st.caption("A **job family** groups the usual job titles for one kind of work. Pick the families you want: "
-                   "their titles are added to your search phrases below, where you can still untick any of them.")
-        st.multiselect(  # saved by _on_role_families_change
-            "Job families in my search",
-            options=list(family_by_id),
-            default=previous_families,
-            format_func=lambda family_id: str(family_by_id[family_id].get("name") or family_id),
-            key="discovery_role_families",
-            on_change=_on_role_families_change,
-            placeholder="Choose one or more job families",
-        )
-        st.caption(_family_languages_caption(settings))
-        if not st.toggle("Manage job families: create your own, or delete one", key="family_manage"):
-            return
+    st.markdown("**👥 Job families**")
+    st.caption("A **job family** groups the usual job titles for one kind of work. Pick the families you want: "
+               "their titles are added to your search phrases below, where you can still untick any of them.")
+    st.multiselect(  # saved by _on_role_families_change
+        "Job families in my search",
+        options=list(family_by_id),
+        default=previous_families,
+        format_func=lambda family_id: str(family_by_id[family_id].get("name") or family_id),
+        key="discovery_role_families",
+        on_change=_on_role_families_change,
+        placeholder="Choose one or more job families",
+    )
+    st.caption(_family_languages_caption(settings))
+    with st.expander("Manage job families: create your own, or delete one", expanded=False):
         for family in families:
             family_id = str(family["id"])
             by_language = family.get("terms_by_language", {})
@@ -857,6 +855,31 @@ def _role_families_editor(settings: dict) -> None:
                 st.session_state.pop("discovery_role_families", None)
                 _apply_family_selection(previous_families, [*previous_families, family_id], old_terms)
                 st.rerun()
+
+
+def _add_search_phrase_form(terms: list[str], term_keys: list[str]) -> None:
+    """Type your own search phrase on Discover jobs. It joins the same list as Sources & settings and starts ticked."""
+    with st.form("discovery_add_phrase_form", clear_on_submit=True, border=False):
+        phrase_col, add_col = st.columns([4, 1], vertical_alignment="bottom")
+        typed = phrase_col.text_input("✏️ Add your own search phrase", key="discovery_add_phrase", placeholder="e.g. Data Steward, Power BI Consultant",
+                                      help="Added to your search phrases and ticked. Remove your own phrases in Sources & settings.")
+        add = add_col.form_submit_button("Add", key="discovery_add_phrase_button", width="stretch")
+    if not add:
+        return
+    phrase = " ".join(str(typed or "").split())
+    if not phrase:
+        st.warning("Type a phrase first.")
+        return
+    if phrase.casefold() in {item.casefold() for item in terms}:
+        st.warning(f"“{phrase}” is already in your search phrases.")
+        return
+    settings = _load_local_settings()
+    settings["custom_keywords"] = [*settings.get("custom_keywords", []), phrase]
+    _save_local_settings(settings)
+    ticked = [term for key, term in zip(term_keys, terms) if st.session_state.get(key, True)]
+    _save_setting_changes(selected_search_phrases=[*ticked, phrase])
+    st.toast(f"Added and ticked: {phrase}")
+    st.rerun()
 
 
 def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_entries: dict[str, dict] | None = None) -> None:
@@ -1037,7 +1060,9 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
             st.session_state[key] = value
         save_phrases()
 
-    with st.expander(f"Choose search phrases · {len(terms)} configured", expanded=False):
+    _add_search_phrase_form(terms, term_keys)
+    ticked_count = sum(1 for key in term_keys if st.session_state.get(key, True))
+    with st.expander(f"Choose search phrases · {ticked_count} of {len(terms)} ticked", expanded=ticked_count == 0):
         select_all_col, clear_all_col = st.columns(2)
         select_all_col.button("Select all phrases", key="scan_select_all_terms", on_click=set_all_phrases, args=(True,))
         clear_all_col.button("Clear phrases", key="scan_clear_terms", on_click=set_all_phrases, args=(False,))
