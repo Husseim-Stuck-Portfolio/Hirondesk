@@ -72,6 +72,7 @@ def add_search(search: dict, directory=None) -> dict:
         "selected_places": [dict(item) for item in search.get("selected_places") or [] if isinstance(item, dict)],
         "radius_by_id": {str(key): int(value or 0) for key, value in (search.get("radius_by_id") or {}).items()},
         "remote_places": [dict(item) for item in search.get("remote_places") or [] if isinstance(item, dict)],
+        "mode": "each" if search.get("mode") == "each" else "together",
         "created_at": _now(),
     }
     entry["name"] = str(search.get("name") or "").strip()[:80] or default_name(entry["terms"], entry["location_filter"], entry["region"])
@@ -113,7 +114,8 @@ def describe(search: dict) -> str:
     if search.get("remote_places"):
         where += " · also remote in " + ", ".join(str(place.get("name") or "") for place in search["remote_places"])
     sources = ", ".join(str(source).split(" ")[0] for source in search.get("sources") or [])
-    return f"{len(search.get('terms') or [])} phrase(s) and skill(s) · {where} · {sources}"
+    mode = " · each place and phrase separately" if search.get("mode") == "each" else ""
+    return f"{len(search.get('terms') or [])} phrase(s) and skill(s) · {where} · {sources}{mode}"
 
 
 # ------------------------------------------------------------------ the master list
@@ -224,7 +226,8 @@ def clear(directory=None) -> None:
 
 
 # ------------------------------------------------------------------ running the queue
-def run_queue(directory=None, *, progress=None, on_search=None, on_step=None, on_kept=None, label: str = "Search queue", pid: int | None = None) -> dict:
+def run_queue(directory=None, *, progress=None, on_search=None, on_step=None, on_kept=None, on_wait=None, label: str = "Search queue",
+              pid: int | None = None) -> dict:
     """Run every queued search in order and add what each finds to the master list, phrase by phrase,
     so a run that stops keeps what it found. Callbacks let the dashboard show the run:
     on_search(index, count, search), on_step(done, total, text), on_kept(state)."""
@@ -232,6 +235,7 @@ def run_queue(directory=None, *, progress=None, on_search=None, on_step=None, on
     run_id = start_run(f"{label} · {len(searches)} search(es)", directory, pid=pid)
     failures: list[str] = []
     summary: list[str] = []
+    combinations: list[dict] = []
     found_keys: set[str] = set()
     for index, search in enumerate(searches):
         if on_search:
@@ -244,13 +248,16 @@ def run_queue(directory=None, *, progress=None, on_search=None, on_step=None, on
             if on_kept:
                 on_kept(state)
 
-        state = discovery_scan.scan_in_order(
-            search["terms"], search["region"], set(search["sources"]), search["boards"], search["feeds"], search["location_filter"],
-            progress=progress, on_step=on_step, on_kept=kept,
-            selected_places=search["selected_places"], radius_by_id=search["radius_by_id"], remote_places=search["remote_places"],
-        )
+        places = {"selected_places": search["selected_places"], "radius_by_id": search["radius_by_id"], "remote_places": search["remote_places"]}
+        if search.get("mode") == "each":
+            state = discovery_scan.scan_each(search["terms"], search["region"], set(search["sources"]), search["boards"], search["feeds"],
+                                             search["location_filter"], progress=progress, on_step=on_step, on_kept=kept, on_wait=on_wait, **places)
+        else:
+            state = discovery_scan.scan_in_order(search["terms"], search["region"], set(search["sources"]), search["boards"], search["feeds"],
+                                                 search["location_filter"], progress=progress, on_step=on_step, on_kept=kept, **places)
         failures.extend(f"{search['name']}: {item}" for item in state["failures"])
         summary.extend(f"{search['name']} · {line}" for line in state["summary"])
+        combinations.extend({**item, "search": search["name"]} for item in state.get("combinations", []))
     run = finish_run(run_id, found=len(found_keys), failures=failures, directory=directory) or {}
     return {"run_id": run_id, "searches": len(searches), "found": len(found_keys), "new": int(run.get("new") or 0),
-            "failures": failures, "summary": summary}
+            "failures": failures, "summary": summary, "combinations": combinations}
