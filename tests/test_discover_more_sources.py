@@ -1,4 +1,4 @@
-"""Discover jobs page: the More public sources section (Germany and Switzerland)."""
+"""Discover jobs page: the More public sources section."""
 
 from __future__ import annotations
 
@@ -50,13 +50,13 @@ class DiscoverMoreSourcesPageTests(unittest.TestCase):
         from application_autopilot import discovery_master
 
         app = self._page()
-        self.assertIn("More public sources: Germany and Switzerland · 0 of 5 ticked", [item.label for item in app.expander])
+        self.assertIn("More public sources: Germany, Switzerland, Europe and remote · 0 of 12 ticked", [item.label for item in app.expander])
         self.assertEqual([box.label for box in app.checkbox if (box.key or "") in {"scan_source_bundesagentur", "scan_source_swissdevjobs"}],
                          ["Bundesagentur für Arbeit", "SwissDevJobs"])
         app.checkbox(key="scan_source_arbeitnow").uncheck().run()
         app.checkbox(key="scan_source_swissdevjobs").check().run()
         self.assertFalse(app.exception)
-        self.assertIn("More public sources: Germany and Switzerland · 1 of 5 ticked", [item.label for item in app.expander])
+        self.assertIn("More public sources: Germany, Switzerland, Europe and remote · 1 of 12 ticked", [item.label for item in app.expander])
         settings = json.loads((Path(self.tmp.name) / "dashboard_settings.json").read_text(encoding="utf-8"))
         self.assertIn("scan_source_swissdevjobs", settings["selected_search_sources"])
         self.assertNotIn("scan_source_arbeitnow", settings["selected_search_sources"])

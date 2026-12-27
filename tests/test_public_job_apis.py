@@ -182,7 +182,7 @@ class PublicJobApiTests(unittest.TestCase):
 
     def test_discover_scan_searches_the_ticked_sources(self):
         fake = FakeRequests()
-        sources = {source.label for source in apis.PUBLIC_SOURCES}
+        sources = {source.label for source in apis.PUBLIC_SOURCES[:5]}  # the Germany and Switzerland sources
         terms = [f"Data Analyst {index}" for index in range(14)]
         with mock.patch.object(apis, "_request_json", fake), mock.patch.object(discovery_scan, "_record_matches_search", lambda *a, **k: True):
             results, failures = discovery_scan.scan_sources(terms, "country", sources, [], [], selected_places=[ZURICH])

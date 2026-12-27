@@ -517,7 +517,7 @@ def scan_sources(
         elif source.fetch_all:
             progress.advance(name)
             try:
-                records = source.fetch_all()
+                records = source.fetch_all(selected_places=selected_places, remote_places=remote_places, region=region)
             except (SourceError, ValueError) as exc:
                 failures.append(f"{name}: {exc}")
                 continue

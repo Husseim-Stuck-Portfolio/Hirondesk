@@ -1148,15 +1148,17 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
     if source_cols[4].checkbox("EnglishJobs.de (market-specific)", key="scan_source_englishjobs", on_change=save_sources):
         chosen_sources.add("EnglishJobs.de public search")
     more_ticked = sum(bool(st.session_state.get(source.key)) for source in PUBLIC_SOURCES)
-    with st.expander(f"More public sources: Germany and Switzerland · {more_ticked} of {len(PUBLIC_SOURCES)} ticked", expanded=more_ticked > 0):
-        areas = list(dict.fromkeys(source.area for source in PUBLIC_SOURCES))
+    areas = list(dict.fromkeys(source.area for source in PUBLIC_SOURCES))
+    with st.expander(f"More public sources: {', '.join(areas[:-1])} and {areas[-1].casefold()} · {more_ticked} of {len(PUBLIC_SOURCES)} ticked",
+                     expanded=more_ticked > 0):
         for area, area_col in zip(areas, st.columns(len(areas))):
             area_col.markdown(f"**{area}**")
             for source in (item for item in PUBLIC_SOURCES if item.area == area):
                 if area_col.checkbox(source.label.split(" (")[0], key=source.key, help=source.help, on_change=save_sources):
                     chosen_sources.add(source.label)
-        st.caption("Read-only searches, sent only when you run a scan. Each source receives your search phrase and, "
-                   "for the Bundesagentur and job-room.ch, the German places or Swiss cantons you chose.")
+        st.caption("Read-only searches, sent only when you run a scan. Search sources receive your phrase and the place details "
+                   "they need (German places, Swiss cantons, country codes, a place name for Workable). Jobicy receives only your "
+                   "countries; RemoteOK, Working Nomads, GermanTechJobs and SwissDevJobs receive nothing about your search.")
     if chosen_sources:
         st.caption("Sources: " + " · ".join(sorted(chosen_sources)))
     if boards and "Saved company boards" in chosen_sources:
