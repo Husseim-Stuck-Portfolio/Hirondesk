@@ -1,4 +1,4 @@
-"""More public job sources for Discover jobs: read-only searches in Germany and Switzerland. No Streamlit here.
+"""More public job sources for Discover jobs: read-only searches in Germany, Switzerland, Europe and remote boards. No Streamlit here.
 
 Each source returns job records in the shape `public_job_feed` returns (title, company, location, url,
 description_text…), so Discover filters, merges and saves them like its other sources. Nothing is sent
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Callable
 from urllib.error import HTTPError, URLError
@@ -36,6 +37,23 @@ JOBROOM_JOB_URL = "https://www.job-room.ch/job-search/"
 GERMANTECHJOBS_URL = "https://germantechjobs.de"
 SWISSDEVJOBS_URL = "https://swissdevjobs.ch"
 ICTJOBS_POSTS_URL = "https://ictjobs.ch/wp-json/wp/v2/posts"
+EURES_SEARCH_URL = "https://europa.eu/eures/api/jv-searchengine/public/jv-search/search"
+EURES_JOB_URL = "https://europa.eu/eures/portal/jv-se/jv-details/"
+HIMALAYAS_SEARCH_URL = "https://himalayas.app/jobs/api/search"
+JOBICY_API_URL = "https://jobicy.com/api/v2/remote-jobs"
+JOBICY_CACHE_SECONDS = 3600  # Jobicy asks for only a few requests a day
+WORKABLE_SEARCH_URL = "https://jobs.workable.com/api/v1/jobs"
+REMOTEOK_API_URL = "https://remoteok.com/api"
+WORKING_NOMADS_API_URL = "https://www.workingnomads.com/api/exposed_jobs/"
+JOBTECH_SEARCH_URL = "https://jobsearch.api.jobtechdev.se/search"
+# The countries EURES covers (EU, EEA and Switzerland), by the codes its search takes.
+EURES_COUNTRIES = {
+    "AT": "Austria", "BE": "Belgium", "BG": "Bulgaria", "CH": "Switzerland", "CY": "Cyprus", "CZ": "Czechia", "DE": "Germany",
+    "DK": "Denmark", "EE": "Estonia", "ES": "Spain", "FI": "Finland", "FR": "France", "GR": "Greece", "HR": "Croatia",
+    "HU": "Hungary", "IE": "Ireland", "IS": "Iceland", "IT": "Italy", "LI": "Liechtenstein", "LT": "Lithuania",
+    "LU": "Luxembourg", "LV": "Latvia", "MT": "Malta", "NL": "Netherlands", "NO": "Norway", "PL": "Poland",
+    "PT": "Portugal", "RO": "Romania", "SE": "Sweden", "SI": "Slovenia", "SK": "Slovakia",
+}
 
 
 def _request_json(url: str, label: str, *, body: dict | None = None, headers: dict | None = None) -> object:
@@ -241,12 +259,12 @@ def _devjobs_list(base_url: str, source: str, country: str, label: str) -> list[
     return [dict(record) for record in records]
 
 
-def germantechjobs_jobs() -> list[dict]:
+def germantechjobs_jobs(**_scan) -> list[dict]:
     """All open jobs on GermanTechJobs (one download, reused for 15 minutes)."""
     return _devjobs_list(GERMANTECHJOBS_URL, "germantechjobs", "Germany", "GermanTechJobs")
 
 
-def swissdevjobs_jobs() -> list[dict]:
+def swissdevjobs_jobs(**_scan) -> list[dict]:
     """All open jobs on SwissDevJobs (one download, reused for 15 minutes)."""
     return _devjobs_list(SWISSDEVJOBS_URL, "swissdevjobs", "Switzerland", "SwissDevJobs")
 
@@ -287,6 +305,287 @@ def ictjobs_search_jobs(query: str, *, limit: int = 30) -> list[dict]:
             employment=", ".join(terms.get("ctx_employment_type", [])),
             published=str(post.get("date") or ""),
             payload={"post_id": str(post["id"]), "api_source": ICTJOBS_POSTS_URL},
+        ))
+    return records
+
+
+# --- EURES (the EU job portal: EU, EEA and Switzerland) ----------------------------------------------------
+
+def _from_epoch(value: object, *, milliseconds: bool = False) -> str:
+    try:
+        seconds = float(value) / (1000 if milliseconds else 1)
+    except (TypeError, ValueError):
+        return str(value or "")
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def eures_search_jobs(query: str, *, country_codes: list[str] | None = None, limit: int = 50) -> list[dict]:
+    """Search EURES, the EU job portal, for one phrase in these countries (empty: all EURES countries)."""
+    body = {
+        "resultsPerPage": max(10, min(int(limit), 50)), "page": 1, "sortSearch": "BEST_MATCH",
+        "keywords": [{"keyword": _search_text(query, "EURES"), "specificSearchCode": "EVERYWHERE"}],
+        "publicationPeriod": None, "occupationUris": [], "skillUris": [], "requiredExperienceCodes": [],
+        "positionScheduleCodes": [], "sectorCodes": [], "educationAndQualificationLevelCodes": [],
+        "positionOfferingCodes": [], "locationCodes": sorted({code.casefold() for code in country_codes or [] if code.upper() in EURES_COUNTRIES}),
+        "euresFlagCodes": [], "otherBenefitsCodes": [], "requiredLanguages": [], "minNumberPost": None, "sessionId": "hirondesk",
+    }
+    data = _request_json(EURES_SEARCH_URL, "EURES", body=body)
+    if not isinstance(data, dict) or not isinstance(data.get("jvs"), list):
+        raise SourceError("EURES returned an unexpected format.")
+    records = []
+    for vacancy in data["jvs"]:
+        if not isinstance(vacancy, dict) or not vacancy.get("id"):
+            continue
+        translations = vacancy.get("translations") if isinstance(vacancy.get("translations"), dict) else {}
+        text = translations.get("en") if isinstance(translations.get("en"), dict) else vacancy
+        title = html_to_text(str(text.get("title") or vacancy.get("title") or ""))
+        if not title:
+            continue
+        employer = vacancy.get("employer") if isinstance(vacancy.get("employer"), dict) else {}
+        company = str(employer.get("name") or "").strip()
+        if company.casefold() in {"non renseigné", "not specified", "nicht angegeben", "n/a"}:
+            company = ""
+        countries = [EURES_COUNTRIES.get(str(code).upper(), str(code)) for code in (vacancy.get("locationMap") or {})]
+        records.append(_job_record(
+            "eures", str(vacancy["id"]),
+            title=title,
+            company=company,
+            location=", ".join(countries),
+            url=EURES_JOB_URL + quote(str(vacancy["id"]), safe="") + "?lang=en",
+            description=html_to_text(str(text.get("description") or vacancy.get("description") or ""))[:6000],
+            published=_from_epoch(vacancy.get("creationDate"), milliseconds=True),
+            payload={"eures_id": str(vacancy["id"]), "api_source": EURES_SEARCH_URL},
+        ))
+    return records
+
+
+# --- Himalayas (remote jobs, filtered by the countries they accept) -------------------------------------------
+
+def himalayas_search_jobs(query: str, *, country: str = "", worldwide: bool = False) -> list[dict]:
+    """Search Himalayas remote jobs for one phrase: open to `country` (ISO code), or worldwide-friendly ones only."""
+    params: dict[str, object] = {"q": _search_text(query, "Himalayas"), "page": 1}
+    if country:
+        params["country"] = country.upper()
+    if worldwide:
+        params["worldwide"] = "true"
+    data = _request_json(f"{HIMALAYAS_SEARCH_URL}?{urlencode(params)}", "Himalayas")
+    if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
+        raise SourceError("Himalayas returned an unexpected format.")
+    records = []
+    for job in data["jobs"]:
+        if not isinstance(job, dict):
+            continue
+        url = _web_link(str(job.get("applicationLink") or ""))  # Himalayas asks for its own apply link, unchanged
+        title = str(job.get("title") or "").strip()
+        if not url or not title:
+            continue
+        places = [str(item) for item in job.get("locationRestrictions") or [] if item]
+        location = "Remote, worldwide" if not places else "Remote · " + ", ".join(places[:8]) + (f" +{len(places) - 8} more" if len(places) > 8 else "")
+        salary = ""
+        if job.get("minSalary") and job.get("maxSalary"):
+            salary = f"Salary {job.get('currency') or ''} {int(job['minSalary']):,}–{int(job['maxSalary']):,}".replace("  ", " ")
+        details = [str(job.get("excerpt") or ""), ", ".join(str(item) for item in job.get("seniority") or [] if item),
+                   ", ".join(str(item) for item in job.get("categories") or [] if item).replace("-", " "), salary]
+        records.append(_job_record(
+            "himalayas", str(job.get("guid") or url),
+            title=title,
+            company=str(job.get("companyName") or ""),
+            location=location,
+            url=url,
+            description=" · ".join(part for part in details if part),
+            workplace="Remote",
+            employment=str(job.get("employmentType") or ""),
+            published=_from_epoch(job.get("pubDate")),
+            payload={"guid": str(job.get("guid") or ""), "api_source": HIMALAYAS_SEARCH_URL, "attribution_url": "https://himalayas.app/"},
+        ))
+    return records
+
+
+# --- Jobicy (remote jobs by region, read as whole lists) --------------------------------------------------------
+
+def jobicy_jobs(*, selected_places: list[dict] | None = None, remote_places: list[dict] | None = None, region: str = "", **_scan) -> list[dict]:
+    """Jobicy's latest remote jobs for Europe and each chosen country (Anywhere for remote-from-anywhere), each list cached an hour."""
+    names = {str(place.get("name") if place.get("kind") == "country" else place.get("country") or "").strip()
+             for place in [*(selected_places or []), *(remote_places or [])]}
+    geos = ["anywhere"] if region == "worldwide_remote" and not names - {""} else ["europe"]
+    geos += sorted({name.casefold().replace(" ", "-") for name in names if name})
+    records: dict[str, dict] = {}
+    for geo in geos:
+        cache_key = f"{JOBICY_API_URL}?geo={geo}"
+        cached = _LIST_CACHE.get(cache_key)
+        if cached and time.monotonic() - cached[0] < JOBICY_CACHE_SECONDS:
+            jobs = cached[1]
+        else:
+            try:
+                data = _request_json(f"{JOBICY_API_URL}?{urlencode({'count': 100, 'geo': geo})}", "Jobicy")
+            except SourceError as exc:
+                if geo != geos[0] and "HTTP 400" in str(exc):
+                    _LIST_CACHE[cache_key] = (time.monotonic(), [])  # Jobicy has no list for this country; Europe still covers it
+                    continue
+                raise
+            if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
+                raise SourceError("Jobicy returned an unexpected format.")
+            jobs = []
+            for job in data["jobs"]:
+                url = _web_link(str(job.get("url") or "")) if isinstance(job, dict) else ""
+                if not url or not str(job.get("jobTitle") or "").strip():
+                    continue
+                salary = ""
+                if job.get("annualSalaryMin") and job.get("annualSalaryMax"):
+                    salary = f"Salary {job.get('salaryCurrency') or ''} {int(job['annualSalaryMin']):,}–{int(job['annualSalaryMax']):,} per year"
+                jobs.append(_job_record(
+                    "jobicy", str(job.get("id") or url),
+                    title=html_to_text(str(job["jobTitle"])),
+                    company=str(job.get("companyName") or ""),
+                    location="Remote · " + " ".join(str(job.get("jobGeo") or "").split()),
+                    url=url,
+                    description=" · ".join(part for part in (html_to_text(str(job.get("jobExcerpt") or "")),
+                                                              ", ".join(str(item) for item in job.get("jobIndustry") or [] if item),
+                                                              str(job.get("jobLevel") or ""), salary) if part),
+                    workplace="Remote",
+                    employment=", ".join(str(item) for item in job.get("jobType") or [] if item),
+                    published=str(job.get("pubDate") or ""),
+                    payload={"jobicy_id": str(job.get("id") or ""), "api_source": JOBICY_API_URL},
+                ))
+            _LIST_CACHE[cache_key] = (time.monotonic(), jobs)
+        for record in jobs:
+            records.setdefault(record["source_key"], dict(record))
+    return list(records.values())
+
+
+# --- Workable job search (companies hiring through Workable) ----------------------------------------------------
+
+def _workable_location(place: dict) -> str:
+    if place.get("kind") in {"country", "custom"}:
+        return str(place.get("name") or "")
+    return ", ".join(part for part in (str(place.get("name") or ""), str(place.get("country") or "")) if part)
+
+
+def workable_search_jobs(query: str, *, location: str = "") -> list[dict]:
+    """Search jobs.workable.com for one phrase, near `location` ("Zürich, Switzerland"; empty: everywhere)."""
+    params = {"query": _search_text(query, "Workable")}
+    if location.strip():
+        params["location"] = location.strip()
+    data = _request_json(f"{WORKABLE_SEARCH_URL}?{urlencode(params)}", "Workable")
+    if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
+        raise SourceError("Workable returned an unexpected format.")
+    workplaces = {"remote": "Remote", "hybrid": "Hybrid", "on_site": "On-site"}
+    records = []
+    for job in data["jobs"]:
+        if not isinstance(job, dict) or not job.get("id"):
+            continue
+        url, title = _web_link(str(job.get("url") or "")), str(job.get("title") or "").strip()
+        if not url or not title:
+            continue
+        place = job.get("location") if isinstance(job.get("location"), dict) else {}
+        company = job.get("company") if isinstance(job.get("company"), dict) else {}
+        records.append(_job_record(
+            "workable", str(job["id"]),
+            title=title,
+            company=str(company.get("title") or ""),
+            location="; ".join(str(item) for item in job.get("locations") or [] if item)
+                     or ", ".join(str(place.get(key) or "") for key in ("city", "countryName") if place.get(key)),
+            url=url,
+            description=html_to_text(str(job.get("description") or ""))[:6000],
+            workplace=workplaces.get(str(job.get("workplace") or ""), ""),
+            employment=str(job.get("employmentType") or ""),
+            published=str(job.get("created") or ""),
+            payload={"workable_id": str(job["id"]), "api_source": WORKABLE_SEARCH_URL},
+        ))
+    return records
+
+
+# --- RemoteOK and Working Nomads (whole lists of recent remote jobs) -----------------------------------------
+
+def _remote_list(url: str, label: str, parse: Callable[[dict], dict | None]) -> list[dict]:
+    cached = _LIST_CACHE.get(url)
+    if cached and time.monotonic() - cached[0] < LIST_CACHE_SECONDS:
+        return [dict(record) for record in cached[1]]
+    data = _request_json(url, label)
+    if not isinstance(data, list):
+        raise SourceError(f"{label} returned an unexpected format.")
+    records = [record for record in (parse(item) for item in data if isinstance(item, dict)) if record]
+    _LIST_CACHE[url] = (time.monotonic(), records)
+    return [dict(record) for record in records]
+
+
+def _remoteok_record(job: dict) -> dict | None:
+    url, title = _web_link(str(job.get("url") or "")), str(job.get("position") or "").strip()
+    if not job.get("id") or not url or not title:
+        return None  # the first entry is RemoteOK's terms notice
+    salary = f"Salary USD {int(job['salary_min']):,}–{int(job['salary_max']):,}" if job.get("salary_min") and job.get("salary_max") else ""
+    return _job_record(
+        "remoteok", str(job["id"]),
+        title=title,
+        company=str(job.get("company") or ""),
+        location="Remote · " + (str(job.get("location") or "").strip() or "location not stated"),
+        url=url,  # RemoteOK asks for a link back to its own listing
+        description=" · ".join(part for part in (html_to_text(str(job.get("description") or ""))[:4000],
+                                                  ", ".join(str(item) for item in job.get("tags") or [] if item), salary) if part),
+        workplace="Remote",
+        published=str(job.get("date") or ""),
+        payload={"remoteok_id": str(job["id"]), "api_source": REMOTEOK_API_URL, "attribution_url": "https://remoteok.com/"},
+    )
+
+
+def remoteok_jobs(**_scan) -> list[dict]:
+    """RemoteOK's latest remote jobs (one download, reused for 15 minutes)."""
+    return _remote_list(REMOTEOK_API_URL, "RemoteOK", _remoteok_record)
+
+
+def _working_nomads_record(job: dict) -> dict | None:
+    url, title = _web_link(str(job.get("url") or "")), str(job.get("title") or "").strip()
+    if not url or not title:
+        return None
+    return _job_record(
+        "workingnomads", url,
+        title=title,
+        company=str(job.get("company_name") or ""),
+        location="Remote · " + (" ".join(str(job.get("location") or "").split()) or "location not stated"),
+        url=url,
+        description=" · ".join(part for part in (html_to_text(str(job.get("description") or ""))[:4000],
+                                                  str(job.get("category_name") or ""), str(job.get("tags") or "").replace(",", ", ")) if part),
+        workplace="Remote",
+        published=str(job.get("pub_date") or ""),
+        payload={"api_source": WORKING_NOMADS_API_URL},
+    )
+
+
+def working_nomads_jobs(**_scan) -> list[dict]:
+    """Working Nomads' latest remote jobs (one download, reused for 15 minutes)."""
+    return _remote_list(WORKING_NOMADS_API_URL, "Working Nomads", _working_nomads_record)
+
+
+# --- JobTech (Sweden's public employment service, open data) -------------------------------------------------
+
+def jobtech_search_jobs(query: str, *, limit: int = 50) -> list[dict]:
+    """Search Arbetsförmedlingen's open JobSearch API (Sweden) for one phrase."""
+    params = {"q": _search_text(query, "JobTech"), "limit": max(1, min(int(limit), 100))}
+    data = _request_json(f"{JOBTECH_SEARCH_URL}?{urlencode(params)}", "JobTech (Arbetsförmedlingen)")
+    if not isinstance(data, dict) or not isinstance(data.get("hits"), list):
+        raise SourceError("JobTech returned an unexpected format.")
+    records = []
+    for ad in data["hits"]:
+        if not isinstance(ad, dict) or not ad.get("id"):
+            continue
+        url, title = _web_link(str(ad.get("webpage_url") or "")), str(ad.get("headline") or "").strip()
+        if not url or not title:
+            continue
+        address = ad.get("workplace_address") if isinstance(ad.get("workplace_address"), dict) else {}
+        description = ad.get("description") if isinstance(ad.get("description"), dict) else {}
+        employment = ad.get("employment_type") if isinstance(ad.get("employment_type"), dict) else {}
+        model = ad.get("workplace_model") if isinstance(ad.get("workplace_model"), dict) else {}
+        records.append(_job_record(
+            "jobtech", str(ad["id"]),
+            title=title,
+            company=str((ad.get("employer") or {}).get("name") or "") if isinstance(ad.get("employer"), dict) else "",
+            location=", ".join(part for part in (str(address.get("municipality") or address.get("city") or "").strip(), "Sweden") if part),
+            url=url,
+            description=str(description.get("text") or "")[:6000],
+            workplace=str(model.get("label") or ""),
+            employment=str(employment.get("label") or ""),
+            published=str(ad.get("publication_date") or ""),
+            payload={"jobtech_id": str(ad["id"]), "api_source": JOBTECH_SEARCH_URL},
         ))
     return records
 
@@ -366,6 +665,50 @@ def ictjobs_scan(term: str, *, selected_places: list[dict], radius_by_id: dict[s
     return ictjobs_search_jobs(term) if _wanted("CH", selected_places, remote_places) else []
 
 
+def _country_codes(selected_places: list[dict], remote_places: list[dict]) -> list[str]:
+    return sorted({str(place.get("country_code") or "").upper() for place in [*selected_places, *remote_places] if place.get("country_code")})
+
+
+def eures_scan(term: str, *, selected_places: list[dict], radius_by_id: dict[str, int],
+               remote_places: list[dict], location_filter: str = "") -> list[dict]:
+    """One phrase on EURES, in the chosen countries (all EURES countries when none is chosen)."""
+    codes = _country_codes(selected_places, remote_places)
+    wanted = [code for code in codes if code in EURES_COUNTRIES]
+    if codes and not wanted and not any(place.get("kind") == "custom" for place in selected_places):
+        return []
+    return eures_search_jobs(term, country_codes=wanted)
+
+
+def himalayas_scan(term: str, *, selected_places: list[dict], radius_by_id: dict[str, int],
+                   remote_places: list[dict], location_filter: str = "") -> list[dict]:
+    """One phrase on Himalayas: once per chosen country (at most 3), or worldwide-friendly jobs only."""
+    codes = _country_codes(selected_places, remote_places)[:3]
+    if not codes:
+        return himalayas_search_jobs(term, worldwide=True)
+    records: list[dict] = []
+    for code in codes:
+        records += himalayas_search_jobs(term, country=code)
+    return records
+
+
+def workable_scan(term: str, *, selected_places: list[dict], radius_by_id: dict[str, int],
+                  remote_places: list[dict], location_filter: str = "") -> list[dict]:
+    """One phrase on Workable, near each chosen place (at most 3), or everywhere."""
+    locations = list(dict.fromkeys(_workable_location(place) for place in [*selected_places, *remote_places]))[:3]
+    if not locations:
+        return workable_search_jobs(term)
+    records: list[dict] = []
+    for location in locations:
+        records += workable_search_jobs(term, location=location)
+    return records
+
+
+def jobtech_scan(term: str, *, selected_places: list[dict], radius_by_id: dict[str, int],
+                 remote_places: list[dict], location_filter: str = "") -> list[dict]:
+    """One phrase on JobTech, when Sweden (or no place) is chosen."""
+    return jobtech_search_jobs(term) if _wanted("SE", selected_places, remote_places) else []
+
+
 @dataclass(frozen=True)
 class PublicSource:
     label: str        # the name Discover shows and saves with a search
@@ -374,7 +717,7 @@ class PublicSource:
     help: str         # what it is, in one line
     phrase_limit: int | None = None   # per-phrase sources: phrases per scan (None: no limit)
     search: Callable[..., list[dict]] | None = None   # one phrase → records
-    fetch_all: Callable[[], list[dict]] | None = None  # the whole public list → records
+    fetch_all: Callable[..., list[dict]] | None = None  # the whole public list → records (gets the scan's places)
 
 
 PUBLIC_SOURCES: tuple[PublicSource, ...] = (
@@ -393,4 +736,25 @@ PUBLIC_SOURCES: tuple[PublicSource, ...] = (
     PublicSource("ICTjobs.ch (Switzerland)", "scan_source_ictjobs", "Switzerland",
                  "Swiss IT jobs. Searches the whole site for each phrase.",
                  phrase_limit=12, search=ictjobs_scan),
+    PublicSource("EURES (Europe)", "scan_source_eures", "Europe",
+                 "The EU job portal: public employment services of the EU, EEA and Switzerland, Luxembourg included. Searches the countries you chose.",
+                 phrase_limit=12, search=eures_scan),
+    PublicSource("Workable job search (Europe)", "scan_source_workable", "Europe",
+                 "Jobs of companies that hire through Workable. Searches near the places you chose (up to 3).",
+                 phrase_limit=10, search=workable_scan),
+    PublicSource("JobTech · Arbetsförmedlingen (Sweden)", "scan_source_jobtech", "Europe",
+                 "Sweden's public employment service (open data). Searched only when Sweden is one of your places, or no place is chosen.",
+                 phrase_limit=25, search=jobtech_scan),
+    PublicSource("Himalayas (remote)", "scan_source_himalayas", "Remote",
+                 "Remote jobs open to the countries you chose (up to 3), or to anyone. Links go to Himalayas, as it asks.",
+                 phrase_limit=10, search=himalayas_scan),
+    PublicSource("Jobicy (remote)", "scan_source_jobicy", "Remote",
+                 "Latest remote jobs for Europe and your countries. Read as whole lists, at most once an hour, as Jobicy asks.",
+                 fetch_all=jobicy_jobs),
+    PublicSource("RemoteOK (remote)", "scan_source_remoteok", "Remote",
+                 "Latest remote jobs worldwide. One list, filtered on your computer; links go to RemoteOK, as it asks.",
+                 fetch_all=remoteok_jobs),
+    PublicSource("Working Nomads (remote)", "scan_source_workingnomads", "Remote",
+                 "Latest remote jobs worldwide. One list, filtered on your computer.",
+                 fetch_all=working_nomads_jobs),
 )
