@@ -35,11 +35,41 @@ ENGLISH_POSTING = " ".join([
 ] * 3)
 
 
+# Fictional short texts in the style of the sources that keep only the start of a posting.
+REMOTE_EXCERPT = ("Example Remote Ltd is seeking a highly skilled Data Engineer to join our dynamic team. "
+                  "· Mid-level · Data Engineer, Data Engineering")
+GERMAN_EXCERPT = "Für unser Team in Musterstadt suchen wir eine Datenanalystin oder einen Datenanalysten mit Erfahrung in SQL."
+TECH_LIST = "Senior · Full-Time · Python, SQL, Airflow · Salary EUR 60,000–75,000 per year · Language: German"
+CLICKOUT = "https://englishjobs.de/clickout/example-card"
+
+
 class PostingLanguageTests(unittest.TestCase):
     def test_short_card_summary_is_low_confidence(self) -> None:
-        detection = detect_job_language({"title": "Quality Engineer (m/w/d)", "description_text": CARD_SUMMARY})
-        self.assertEqual(detection["confidence"], "low")
+        # EnglishJobs.de writes its own English card summary, also for postings that are in German.
+        detection = detect_job_language({"title": "Quality Engineer (m/w/d)", "description_text": CARD_SUMMARY, "url": CLICKOUT})
+        self.assertEqual((detection["language"], detection["confidence"]), ("English", "low"))
         self.assertTrue(detection["short_text"])
+
+    def test_a_short_but_clear_english_excerpt_is_english(self) -> None:
+        detection = detect_job_language({"title": "Data Engineer", "description_text": REMOTE_EXCERPT, "url": "https://himalayas.app/companies/example/jobs/1"})
+        self.assertEqual((detection["language"], detection["confidence"]), ("English", "medium"))
+        self.assertTrue(detection["short_text"])
+
+    def test_a_short_german_summary_is_german(self) -> None:
+        for url in ("https://jobs.example.de/1", CLICKOUT):  # a German summary means a German posting, wherever it comes from
+            detection = detect_job_language({"title": "Datenanalyst (m/w/d)", "description_text": GERMAN_EXCERPT, "url": url})
+            self.assertEqual((detection["language"], detection["confidence"]), ("German", "medium"))
+
+    def test_a_stated_posting_language_wins(self) -> None:
+        detection = detect_job_language({"title": "Data Engineer", "description_text": TECH_LIST, "url": "https://germantechjobs.de/jobs/example"})
+        self.assertEqual((detection["language"], detection["confidence"]), ("German", "high"))
+        english = detect_job_language({"title": "Datenanalyst", "description_text": TECH_LIST.replace("German", "English")})
+        self.assertEqual((english["language"], english["confidence"]), ("English", "high"))
+
+    def test_unclear_text_is_unsure_and_english(self) -> None:
+        for text in ("Senior · Full-Time · Python, SQL", "Data · Daten · Analyse und Reporting for the team"):
+            detection = detect_job_language({"title": "Data Analyst", "description_text": text})
+            self.assertEqual((detection["language"], detection["confidence"]), ("English", "low"), text)
 
     def test_full_german_posting_is_german_with_high_confidence(self) -> None:
         detection = detect_job_language({"title": "Qualitätsingenieur (m/w/d)", "description_text": GERMAN_POSTING})
@@ -79,6 +109,28 @@ class QueueLanguageTests(unittest.TestCase):
     def test_without_a_choice_the_detected_language_is_used(self) -> None:
         job = {"id": 8, "title": "Qualitätsingenieur (m/w/d)", "company": "Example GmbH", "description_text": GERMAN_POSTING}
         self.assertEqual(self._queue(job, None)[0]["language"], "German")
+
+
+class DraftTableLanguageTests(unittest.TestCase):
+    def test_the_table_shows_a_language_and_flags_the_unsure_ones(self) -> None:
+        from application_autopilot import web_pages
+
+        self.assertEqual(web_pages._batch_language({"title": "Data Engineer", "description_text": REMOTE_EXCERPT}), ("English", False))
+        self.assertEqual(web_pages._batch_language({"title": "Quality Engineer", "description_text": CARD_SUMMARY, "url": CLICKOUT}), ("English", True))
+        self.assertEqual(web_pages._batch_language({"title": "Datenanalyst", "description_text": GERMAN_EXCERPT}), ("German", False))
+
+    def test_unsure_roles_get_a_small_note_and_a_shaded_cell(self) -> None:
+        from application_autopilot import web_pages
+
+        roles = [{"id": 1, "title": "Data Engineer", "company": "Example Ltd"}, {"id": 2, "title": "BI Analyst", "company": "Sample AG"}]
+        note = web_pages._unsure_language_note(roles)
+        self.assertTrue(note.startswith("⚠️ Language unsure for Data Engineer @ Example Ltd, BI Analyst @ Sample AG"))
+        self.assertIn("drafted in English", note)
+        self.assertEqual(web_pages._unsure_language_note([]), "")
+        rows = [{"ID": 1, "Language": "English"}, {"ID": 2, "Language": "German"}]
+        styles = web_pages._language_cell_styles(rows, {1})
+        self.assertTrue(styles[0].startswith("background-color"))
+        self.assertEqual(styles[1], "")
 
 
 if __name__ == "__main__":
