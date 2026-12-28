@@ -38,6 +38,11 @@ TEXT = {
         "m_applications": "Bewerbungen", "m_rejections": "Absagen", "m_interviews": "Vorstellungsgespräche / Interviews", "m_interview_roles": "Stellen mit Vorstellungsgespräch",
         "m_offers": "Angebote", "m_open": "Offen (noch keine Rückmeldung)", "m_companies": "Verschiedene Arbeitgeber",
         "none": "Keine Einträge in diesem Zeitraum.",
+        "reviewed": "Geprüfte Stellenangebote",
+        "reviewed_intro": "Stellenangebote, die in der Stellensuche von Hirondesk gesichtet und bewertet wurden, mit der getroffenen Entscheidung.",
+        "reviewed_columns": {"date": "Datum", "company": "Arbeitgeber", "title": "Stelle", "location": "Ort", "source": "Quelle", "decision": "Entscheidung"},
+        "decisions": {"not_appropriate": "Nicht passend", "pipeline": "Zur Bewerbung vorgemerkt", "shortlisted": "In engerer Auswahl",
+                      "saved_for_later": "Für später gemerkt"},
         "note": "Anmerkungen",
         "signature": "Ort, Datum und Unterschrift",
         "date_note": "Absagen und Gespräche sind mit dem Datum aufgeführt, an dem sie in Hirondesk eingetragen wurden.",
@@ -100,6 +105,11 @@ TEXT = {
         "m_applications": "Applications", "m_rejections": "Rejections", "m_interviews": "Interviews (incl. phone screenings)", "m_interview_roles": "Roles with an interview",
         "m_offers": "Offers", "m_open": "Open (no reply yet)", "m_companies": "Different employers",
         "none": "No entries in this period.",
+        "reviewed": "Postings reviewed",
+        "reviewed_intro": "Job postings reviewed and assessed in Hirondesk's job search, with the decision taken.",
+        "reviewed_columns": {"date": "Date", "company": "Employer", "title": "Position", "location": "Location", "source": "Source", "decision": "Decision"},
+        "decisions": {"not_appropriate": "Not appropriate", "pipeline": "Added to the pipeline", "shortlisted": "Shortlisted",
+                      "saved_for_later": "Saved for later"},
         "note": "Notes",
         "signature": "Place, date and signature",
         "date_note": "Rejections and interviews are listed with the date they were recorded in Hirondesk.",
@@ -153,13 +163,15 @@ TEXT = {
 }
 COLUMNS = ("date", "company", "title", "location", "channel", "result", "link")
 DEFAULT_COLUMNS = ("date", "company", "title", "location", "channel", "result")
-SECTIONS = ("figures", "charts", "overall", "summary", "interviews", "skills", "applications", "rejections")
+SECTIONS = ("figures", "charts", "overall", "summary", "interviews", "skills", "applications", "rejections", "reviewed")
 LEAD = ("figures", "charts", "overall", "summary", "interviews", "skills")  # always open the report, in this order, when chosen
 LAYOUT = 2
 MARKS = ("recent", "rejected", "ghosted")
 MARK_FILLS = {"recent": "D6E6FA", "rejected": "F8D9D9"}  # light blue, light red; ghosted rows get a ghost
 GHOST = "\U0001F47B"
 COLUMN_WEIGHTS = {"date": 1.45, "company": 2.0, "title": 2.6, "location": 1.2, "channel": 1.6, "result": 1.8, "link": 2.6}
+REVIEWED_COLUMNS = ("date", "company", "title", "location", "source", "decision")
+REVIEWED_WEIGHTS = (1.45, 2.0, 2.6, 1.2, 1.6, 1.8)
 
 
 def section_order(saved: dict) -> list[str]:
@@ -332,6 +344,24 @@ def _day(value: object) -> date | None:
 
 def _within(day: date | None, ranges: list[tuple[date, date]]) -> bool:
     return day is not None and any(start <= day <= end for start, end in ranges)
+
+
+def reviewed_rows(entries: list[dict], ranges: list[tuple[date, date]], language: str = "de") -> list[dict]:
+    """Postings reviewed in Discover jobs within the period: one row each, with the decision taken (from discovery_reviews)."""
+    text = TEXT[language]
+    rows = []
+    for entry in entries:
+        try:
+            day = datetime.fromisoformat(str(entry.get("decided_at") or "")).astimezone().date()  # the local day of the decision
+        except ValueError:
+            continue
+        label = text["decisions"].get(str(entry.get("decision") or ""))
+        if not label or not _within(day, ranges):
+            continue
+        rows.append({"include": True, "sort": day.isoformat(), "date": day.strftime("%d.%m.%Y") if language == "de" else day.isoformat(),
+                     "company": str(entry.get("company") or ""), "title": str(entry.get("title") or ""),
+                     "location": str(entry.get("location") or ""), "source": str(entry.get("source") or ""), "decision": label})
+    return sorted(rows, key=lambda row: row["sort"])
 
 
 # ---------------------------------------------------------------- activity
@@ -839,6 +869,15 @@ def build_content(data: dict, options: dict) -> dict:
                       "rows": [[item.get(column, "") for column in columns] for item in rows],
                       "marks": [str(item.get("mark") or "") for item in rows],
                       "legend": [(kind, text[f"legend_{kind}"]) for kind in MARKS if any(item.get("mark") == kind for item in rows)]}
+            if rows else None,
+        })
+    if "reviewed" in sections:
+        rows = [item for item in data.get("reviewed") or [] if item.get("include", True)]
+        content["sections"].append({
+            "key": "reviewed", "heading": f"{text['reviewed']} ({len(rows)})",
+            "paragraphs": [text["reviewed_intro"]] if rows else [text["none"]],
+            "table": {"headers": [text["reviewed_columns"][column] for column in REVIEWED_COLUMNS], "weights": list(REVIEWED_WEIGHTS),
+                      "rows": [[item.get(column, "") for column in REVIEWED_COLUMNS] for item in rows], "marks": ["" for _ in rows], "legend": []}
             if rows else None,
         })
     skills = data.get("skills") or {}
