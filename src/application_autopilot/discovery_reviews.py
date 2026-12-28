@@ -60,6 +60,14 @@ def decision(entries: dict[str, dict], item: dict) -> str:
     return str((entries.get(key_of(item)) or {}).get("decision") or "")
 
 
+def decided_on(entry: dict) -> str:
+    """The local day of the decision (YYYY-MM-DD), as the activity report counts it; "" when unknown."""
+    try:
+        return datetime.fromisoformat(str(entry.get("decided_at") or "")).astimezone().date().isoformat()
+    except ValueError:
+        return ""
+
+
 def record(items: list[dict], decision_name: str, directory=None) -> int:
     """Record a decision on these roles (the newest decision counts). Returns how many roles were recorded."""
     if decision_name not in DECISIONS:
