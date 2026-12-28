@@ -4,6 +4,7 @@ Notable project changes are recorded here. Each version is published as a GitHub
 
 ## Unreleased
 
+- **Fixed** drafting stopping with "Choose the language for …" when a posting's stored text is short. A short text that is clearly English or German (or states its language) now decides, and when the language is still unsure the role is drafted in English: its Language cell is shaded and a small note under the table says so, and German can still be chosen.
 - **Added** a Postings reviewed section (Geprüfte Stellenangebote) to the Agentur für Arbeit report in Reports & salary: the roles you decided on in the Discover jobs master list during the period, with the date, employer, position, place, source and your decision.
 - **Added** 👎 Not appropriate on the Discover jobs master list: the roles you mark move to a Not appropriate section below the list and stay there when a later scan finds them again, also after 🧹 Clear list (↩ Move back up undoes it). New roles from the latest run now come first. Each decision on a master-list role (not appropriate, added to the pipeline, shortlisted, saved for later) is recorded with its date.
 - **Fixed** the search criteria being hard to find in Discover jobs: the job-family picker is shown on the page instead of inside a closed box (creating or deleting families is in the box below it), you can type your own search phrase right there with ✏️ Add your own search phrase (it starts ticked), and the phrase list says how many phrases are ticked and opens by itself when none is.

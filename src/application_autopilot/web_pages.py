@@ -2915,13 +2915,15 @@ def desk_batch(ctx, jobs: list[dict]) -> None:
     rows_source = [job for job in eligible if not only_missing or states[int(job["id"])]["state"] in {"none", "failed", "partial"}]
     positioning = load_positioning()
     overrides = load_job_angles()
+    languages = {int(job["id"]): _batch_language(job) for job in rows_source}
+    unsure_ids = {job_id for job_id, (_language, unsure) in languages.items() if unsure}
     rows = [{
         "Draft": False,
         "ID": int(job["id"]),
         "Role": str(job.get("title") or ""),
         "Company": str(job.get("company") or ""),
         "Angle": positioning[angle_for(job, positioning, overrides)["angle"]]["short_label"],
-        "Language": _batch_language(job),
+        "Language": languages[int(job["id"])][0],
         "Score": rank_for(ctx, job)["score"],
         "Documents": f"{states[int(job['id'])]['icon']} {states[int(job['id'])]['label']}",
         "Integrity": integrity_for(job)["verdict"],
@@ -2932,24 +2934,26 @@ def desk_batch(ctx, jobs: list[dict]) -> None:
         everything, version = select_all_table_box("batch_select_all_box", f"Select all {len(rows)} roles")
         for row in rows:
             row["Draft"] = everything
+        table = rows
+        if unsure_ids:  # shade the Language cell of the roles whose language is a guess
+            import pandas as pd
+
+            table = pd.DataFrame(rows).style.apply(lambda _column: _language_cell_styles(rows, unsure_ids), subset=["Language"])
         edited = st.data_editor(
-            rows, hide_index=True, width="stretch", key=f"batch_editor_{only_missing}_{version}",
+            table, hide_index=True, width="stretch", key=f"batch_editor_{only_missing}_{version}",
             disabled=[key for key in rows[0] if key not in {"Draft", "Language"}],
             column_config={"Draft": st.column_config.CheckboxColumn("Draft", width="small"), "Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%d"),
-                           "Language": st.column_config.SelectboxColumn("Language", options=["English", "German", LANGUAGE_TO_CHOOSE], required=True,
-                                                                        help="Detected from the stored posting text. Change it if the posting is in another language.")},
+                           "Language": st.column_config.SelectboxColumn("Language", options=["English", "German"], required=True,
+                                                                        help="Detected from the stored posting text. A shaded cell is a guess: the text was too short "
+                                                                             "or too mixed to be sure, so the role is drafted in English unless you choose German.")},
         )
         records = edited.to_dict("records") if hasattr(edited, "to_dict") else list(edited)
         chosen_ids = [int(record["ID"]) for record in records if record.get("Draft")]
         chosen = [job for job in eligible if int(job["id"]) in chosen_ids]
         chosen_languages = {int(record["ID"]): str(record.get("Language") or "") for record in records if record.get("Draft")}
-        unresolved = [job for job in chosen if chosen_languages.get(int(job["id"])) not in {"English", "German"}]
-        if unresolved:
-            st.warning(
-                "Choose the language for " + ", ".join(f"{job.get('title')} @ {job.get('company')}" for job in unresolved[:5])
-                + (" and more" if len(unresolved) > 5 else "")
-                + ". Their stored text is too short or too mixed to tell the posting's language (job boards such as EnglishJobs.de keep only a summary). Open the posting and pick English or German in the Language column."
-            )
+        note = _unsure_language_note([job for job in chosen if int(job["id"]) in unsure_ids and chosen_languages.get(int(job["id"])) == "English"])
+        if note:
+            st.caption(note)
         ready, reason = claude_subscription_status()
         if not ready:
             st.warning(reason)
@@ -2959,7 +2963,7 @@ def desk_batch(ctx, jobs: list[dict]) -> None:
             "(file tools only: no shell, web, MCP or saved session). Drafts stay unapproved until I review them.",
             key="batch_consent",
         )
-        if st.button(f"✍️ Queue Claude drafts for {len(chosen)} role(s)", type="primary", disabled=not (chosen and consent and ready) or bool(unresolved), key="batch_queue_button"):
+        if st.button(f"✍️ Queue Claude drafts for {len(chosen)} role(s)", type="primary", disabled=not (chosen and consent and ready), key="batch_queue_button"):
             added, skipped = queue_drafts(ctx, chosen, chosen_languages)
             if added:
                 st.success(f"Queued {len(added)} role(s). Claude works through them one after another in the background.")
@@ -2974,15 +2978,28 @@ def desk_batch(ctx, jobs: list[dict]) -> None:
     humanizer_tool("desk")
 
 
-LANGUAGE_TO_CHOOSE = "Choose…"
+UNSURE_LANGUAGE_SHADE = "background-color: rgba(245, 158, 11, 0.22)"  # a soft amber: this language is a guess
 
 
-def _batch_language(job: dict) -> str:
-    """Language shown in the batch table: the detected one, or a prompt to choose when the posting text cannot tell."""
+def _batch_language(job: dict) -> tuple[str, bool]:
+    """Language for the batch table, and whether it is a guess (unsure roles are drafted in English)."""
     detection = detect_job_language(job)
-    if detection.get("confidence") == "low":
-        return LANGUAGE_TO_CHOOSE
-    return str(detection.get("language") or "English")
+    unsure = detection.get("confidence") == "low"
+    return ("English" if unsure else str(detection.get("language") or "English")), unsure
+
+
+def _language_cell_styles(rows: list[dict], unsure_ids: set[int]) -> list[str]:
+    """Cell styles for the Language column: shaded where the language is a guess."""
+    return [UNSURE_LANGUAGE_SHADE if int(row["ID"]) in unsure_ids else "" for row in rows]
+
+
+def _unsure_language_note(roles: list[dict]) -> str:
+    """A small note under the table for the ticked roles whose language is a guess."""
+    if not roles:
+        return ""
+    names = ", ".join(f"{role.get('title')} @ {role.get('company')}" for role in roles[:5]) + (f" and {len(roles) - 5} more" if len(roles) > 5 else "")
+    return (f"⚠️ Language unsure for {names} (shaded): their stored text is too short or too mixed to tell, so they will be drafted in English. "
+            "If a posting is in German, choose German in the Language column.")
 
 
 @st.fragment(run_every=6)
