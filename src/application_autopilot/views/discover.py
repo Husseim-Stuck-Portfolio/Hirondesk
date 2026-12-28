@@ -1309,7 +1309,7 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
             found_by = ["Found by: " + ", ".join(searches[:2]) + (f" +{len(searches) - 2}" if len(searches) > 2 else "")] if searches else []
             key = discovery_reviews.key_of(item)
             if key in marked:
-                when = str((reviews.get(key) or {}).get("decided_at") or "")[:10]
+                when = discovery_reviews.decided_on(reviews.get(key) or {})
                 item["card_badges"] = [f"👎 Not appropriate · {when}"] + found_by
                 item["card_action"] = {"label": "↩ Move back up", "key": f"back_{key}", "on_click": _move_back_up, "args": (key,),
                                        "help": "Returns this role to the list above."}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime
 import tempfile
 import unittest
 from pathlib import Path
@@ -74,6 +75,13 @@ class DiscoveryReviewTests(unittest.TestCase):
         discovery_reviews.move_back(roles["Data Analyst (m/w/d)"]["discovery"]["key"], self.dir)
         rows = discovery_reviews.reviewed(discovery_reviews.load(self.dir))
         self.assertEqual([(row["title"], row["decision"]) for row in rows], [("BI Analyst", "saved_for_later")])
+
+    def test_the_decision_day_is_the_local_day(self):
+        stamp = "2026-12-27T23:30:00+00:00"  # half past midnight in Berlin
+        expected = datetime.fromisoformat(stamp).astimezone().date().isoformat()
+        self.assertEqual(discovery_reviews.decided_on({"decided_at": stamp}), expected)
+        self.assertEqual(discovery_reviews.decided_on({"decided_at": "unknown"}), "")
+        self.assertEqual(discovery_reviews.decided_on({}), "")
 
     def test_unknown_decisions_are_refused_and_the_file_stays_private_json(self):
         roles = self._listed()
