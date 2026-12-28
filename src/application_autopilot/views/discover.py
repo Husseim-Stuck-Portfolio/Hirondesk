@@ -11,7 +11,7 @@ from urllib.parse import urlencode, urlsplit
 
 import streamlit as st
 
-from application_autopilot import discovery_master, discovery_scan, discovery_schedule, job_portals, saved_for_later, web_pages
+from application_autopilot import discovery_master, discovery_reviews, discovery_scan, discovery_schedule, job_portals, saved_for_later, web_pages
 from application_autopilot.ai_job_extraction import JobExtractionError, extract_public_job_posting_with_ai
 from application_autopilot.ai_provider import provider_label, provider_status
 from application_autopilot.application_answers import parse_question_phrasings
@@ -520,12 +520,25 @@ def _save_master_selection(selected: list[dict], region: str, target_status: str
     groups: dict[tuple[str, str], list[dict]] = {}
     for item in selected:
         meta = item.get("discovery") or {}
-        record = {key: value for key, value in item.items() if key not in {"discovery", "card_badges"}}
+        record = {key: value for key, value in item.items() if key not in {"discovery", "card_badges", "card_action"}}
         groups.setdefault((str(meta.get("query") or st.session_state.get("python_scan_query", "")), str(meta.get("region") or region)), []).append(record)
     saved_ids: list[int] = []
     for (query, group_region), records in groups.items():
         saved_ids.extend(_save_search_records(records, query, group_region, target_status))
     return saved_ids
+
+
+def _mark_not_appropriate(items: list[dict]) -> None:
+    """👎 Not appropriate: the roles move below the others on the master list and stay there in later scans."""
+    count = discovery_reviews.record(items, "not_appropriate")
+    st.session_state["discovery_clear_selection"] = [_selection_key(item, "discovery") for item in items]
+    st.session_state["discovery_review_notice"] = f"Moved {count} role(s) to Not appropriate, below the list."
+
+
+def _move_back_up(key: str) -> None:
+    """↩ Move back up: undo Not appropriate."""
+    if discovery_reviews.move_back(key):
+        st.session_state["discovery_review_notice"] = "Moved the role back up the list."
 
 
 SCAN_MODES = {
@@ -1277,38 +1290,57 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
             if st.button("Clear the master list", key="discovery_master_clear", type="primary"):
                 discovery_master.clear()
                 st.rerun()
-        newest = sum(1 for item in results if discovery_master.is_new(item, last_run))
+        reviews = discovery_reviews.load()
+        marked = {discovery_reviews.key_of(item) for item in results if discovery_reviews.decision(reviews, item) == "not_appropriate"}
+        not_appropriate = [item for item in results if discovery_reviews.key_of(item) in marked]
+        undecided = [item for item in results if discovery_reviews.key_of(item) not in marked]
+        newest = sum(1 for item in undecided if discovery_master.is_new(item, last_run))
         st.caption("Every search adds its roles here, so the list builds up across searches and runs. Duplicates are merged by posting URL, "
-                   "and each role keeps the phrases, sources and searches that found it."
+                   "and each role keeps the phrases, sources and searches that found it. New roles from the latest run come first."
                    + (f" Last run: {last_run.get('label')}, {str(last_run.get('started_at') or '')[:16].replace('T', ' ')} UTC · 🆕 {newest} new." if last_run else ""))
+        review_notice = st.session_state.pop("discovery_review_notice", "")
+        if review_notice:
+            st.success(review_notice)
         _annotate_discovery_applications(results, rx_snapshot.get("applications", []), local_jobs)
         for key in st.session_state.pop("discovery_clear_selection", []):  # roles you just acted on are unticked
             st.session_state[key] = False
         for item in results:
             searches = (item.get("discovery") or {}).get("searches") or []
-            item["card_badges"] = (["🆕 New"] if discovery_master.is_new(item, last_run) else []) + (
-                ["Found by: " + ", ".join(searches[:2]) + (f" +{len(searches) - 2}" if len(searches) > 2 else "")] if searches else [])
-        previously_tracked = [item for item in results if (item.get("application_match") or {}).get("hide_by_default")]
-        visible_results = [item for item in results if not (item.get("application_match") or {}).get("hide_by_default")]
+            found_by = ["Found by: " + ", ".join(searches[:2]) + (f" +{len(searches) - 2}" if len(searches) > 2 else "")] if searches else []
+            key = discovery_reviews.key_of(item)
+            if key in marked:
+                when = str((reviews.get(key) or {}).get("decided_at") or "")[:10]
+                item["card_badges"] = [f"👎 Not appropriate · {when}"] + found_by
+                item["card_action"] = {"label": "↩ Move back up", "key": f"back_{key}", "on_click": _move_back_up, "args": (key,),
+                                       "help": "Returns this role to the list above."}
+            else:
+                item["card_badges"] = (["🆕 New"] if discovery_master.is_new(item, last_run) else []) + found_by
+                item["card_action"] = {"label": "👎 Not appropriate", "key": f"not_appropriate_{key}", "on_click": _mark_not_appropriate,
+                                       "args": ([item],), "help": "Moves this role below the list, also when a later scan finds it again."}
+        previously_tracked = [item for item in undecided if (item.get("application_match") or {}).get("hide_by_default")]
+        visible_results = [item for item in undecided if not (item.get("application_match") or {}).get("hide_by_default")]
         if not visible_results:
-            st.info("Every role on the list is already tracked, applied to, rejected, or waiting for the six-month reapplication date. They are listed below.")
+            st.info("Every role on the list is already tracked, applied to, rejected, waiting for the six-month reapplication date, "
+                    "or marked not appropriate. They are listed below.")
         visible_results = web_pages.sort_by_score(SimpleNamespace(project_root=PROJECT_ROOT, search_keywords=_search_keywords), visible_results)
+        visible_results.sort(key=lambda item: not discovery_master.is_new(item, last_run))  # new roles first, each part by score
         web_pages.select_all_box([_selection_key(item, "discovery") for item in visible_results if not (item.get("application_match") or {}).get("blocked")],
                                  "discovery_select_all_box", "Select all selectable results")
         for item in visible_results:
             _render_job_card(item, evidence, namespace="discovery")
         selected = [
-            item for item in _selected_jobs(visible_results + previously_tracked, namespace="discovery")
+            item for item in _selected_jobs(visible_results + previously_tracked + not_appropriate, namespace="discovery")
             if not (item.get("application_match") or {}).get("blocked")
         ]
         if selected:
-            action_cols = st.columns([1, 1, 1.1, 1.3])
+            action_cols = st.columns([1, 1, 1.1, 1.3, 1.3])
             if action_cols[2].button(f"🅿️ Save {len(selected)} for later", key="scan_save_for_later",
                                      help="Keeps these postings in your local database but out of this overview and out of the pipeline. "
                                           "Find them under Discover jobs → Saved for later when you want to decide."):
                 try:
                     saved_ids = _save_master_selection(selected, region, "discovered")
                     saved_for_later.park(saved_ids, reason="Discover · Python scan")
+                    discovery_reviews.record(selected, "saved_for_later")
                     discovery_master.remove([str((item.get("discovery") or {}).get("key") or "") for item in selected])
                     st.success(f"Saved {len(saved_ids)} posting(s) for later. They are out of this overview; open Discover jobs → Saved for later to decide.")
                     st.rerun()
@@ -1317,6 +1349,7 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
             if action_cols[0].button(f"Add {len(selected)} to pipeline", type="primary", key="scan_add_to_pipeline"):
                 try:
                     saved_ids = _save_master_selection(selected, region, "discovered")
+                    discovery_reviews.record(selected, "pipeline")
                     st.success(f"Added {len(saved_ids)} posting(s) to the New stage of your pipeline.")
                     st.rerun()
                 except (SourceError, ValueError) as exc:
@@ -1324,17 +1357,30 @@ def _discovery_workspace_tab(rx_snapshot: dict, local_jobs: list[dict], later_en
             if action_cols[1].button(f"Shortlist {len(selected)}", key="scan_shortlist"):
                 try:
                     saved_ids = _save_master_selection(selected, region, "shortlisted")
+                    discovery_reviews.record(selected, "shortlisted")
                     st.success(f"Added {len(saved_ids)} posting(s) directly to your shortlist.")
                     st.rerun()
                 except (SourceError, ValueError) as exc:
                     st.error(f"Could not import the selected postings: {exc}")
-            if action_cols[3].button(
+            if action_cols[3].button(f"👎 Mark {len(selected)} as not appropriate", key="scan_not_appropriate",
+                                     help="Moves these roles below the list, also when a later scan finds them again."):
+                _mark_not_appropriate(selected)
+                st.rerun()
+            if action_cols[4].button(
                 "Clear selected cards",
                 key="scan_clear_selected",
                 on_click=_set_selection,
                 args=(selected, False, "discovery"),
             ):
                 st.rerun()
+        if not_appropriate:
+            not_appropriate.sort(key=lambda item: str((reviews.get(discovery_reviews.key_of(item)) or {}).get("decided_at") or ""), reverse=True)
+            st.markdown(f"#### Not appropriate · {len(not_appropriate)}")
+            st.caption("Roles you marked 👎 Not appropriate, newest first. They stay here when a later scan finds them again, "
+                       "also after 🧹 Clear list. ↩ Move back up returns one to the list.")
+            with st.expander(f"Show the {len(not_appropriate)} role(s)"):
+                for item in not_appropriate:
+                    _render_job_card(item, evidence, namespace="discovery")
         if previously_tracked:
             st.markdown(f"#### Already applied or tracked · {len(previously_tracked)}")
             st.caption("Kept apart so you don't apply twice. An exact rejected posting stays blocked; a role you applied to can become eligible again six months later when the application date is known.")

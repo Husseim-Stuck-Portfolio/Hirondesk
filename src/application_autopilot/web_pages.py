@@ -19,6 +19,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from application_autopilot import discovery_reviews
 from application_autopilot import ui_theme as ui
 from application_autopilot.application_profile import load_application_profile
 from application_autopilot.ats_check import ats_report, extract_pdf_text
@@ -2218,7 +2219,8 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
         section_labels = {"overall": "Overall picture (all applications so far)", "figures": "Key figures (rates, per week, ghosted, days to a reply)",
                           "charts": "Charts (per month, outcomes, per week, sources, time to a reply)", "summary": "Summary of the period",
                           "applications": "Applications", "rejections": "Rejections", "interviews": "Interviews",
-                          "skills": "Gap heatmap (skills the postings ask for, with CV evidence), with how to read it"}
+                          "skills": "Gap heatmap (skills the postings ask for, with CV evidence), with how to read it",
+                          "reviewed": "Postings reviewed in Discover jobs, with your decision"}
         default_sections = agency.section_order(saved)
         sections = st.multiselect("Sections, in this order", list(agency.SECTIONS), default=default_sections,
                                   format_func=section_labels.get, key="agency_sections",
@@ -2243,6 +2245,7 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
     data = agency.activity(jobs, events, ranges, channels=channels, language=language, rounds=_interview_rounds())
     if "skills" in sections:
         data["skills"] = skill_heatmap_data(ctx, jobs, skill_page_scope() if skills_scope == "page" else "All saved roles")
+    data["reviewed"] = agency.reviewed_rows(discovery_reviews.reviewed(discovery_reviews.load(data_dir)), ranges, language) if "reviewed" in sections else []
     overall = data["overall"]
     ui.stat_row([
         ("Applications (all time)", overall["applications"], f"{overall['companies']} employer(s)", "📨", "blue"),
@@ -2264,6 +2267,10 @@ def agency_report_section(ctx, jobs: list[dict]) -> None:
             else:
                 review[key] = []
         st.caption("Rejections and interviews show the date they were recorded in Hirondesk; correct it here if the real date differs.")
+        if "reviewed" in sections:
+            st.markdown(f"**Postings reviewed · {len(data['reviewed'])}**")
+            st.caption("The roles you decided on in the Discover jobs master list during this period (not appropriate, added to the pipeline, "
+                       "shortlisted or saved for later), each with the date of your decision.")
 
     options = {"language": language, "name": name.strip(), "customer_number": customer_number.strip(), "office": office.strip(),
                "period_label": label, "title": title.strip(), "sections": sections, "columns": columns or list(agency.DEFAULT_COLUMNS),
