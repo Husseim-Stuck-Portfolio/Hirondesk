@@ -280,6 +280,11 @@ def _render_job_card(job: dict, evidence: dict | None = None, *, namespace: str 
             if not str(job.get("url") or "").strip():
                 st.warning("Historical tracker record only. The original employer posting URL was not included in Reactive Resume; attach a real link from Applications & insights before opening or syncing this role.")
 
+            card_action = job.get("card_action")  # one extra button set by the page showing the card (Discover: 👎 Not appropriate)
+            if isinstance(card_action, dict) and card_action.get("label"):
+                st.button(str(card_action["label"]), key=_stable_widget_key(f"{namespace}_card_action", str(card_action.get("key") or job.get("url") or title)),
+                          help=card_action.get("help"), on_click=card_action.get("on_click"), args=tuple(card_action.get("args") or ()))
+
             rx_sync = ((job.get("integrations") or {}).get("rxresume") or {})
             if status != "rejected":
                 if st.button(
